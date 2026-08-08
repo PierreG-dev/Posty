@@ -65,9 +65,18 @@ vi.mock("@/modules/mailing/repositories/company-meta-repo", () => ({
 }));
 
 vi.mock("@/modules/mailing/repositories/mail-queue-repo", () => ({
-  claimNextPending: vi.fn(async () => {
+  claimNextPending: vi.fn(async (bucket?: "relance" | "capped") => {
     const pending = queue
-      .filter((e) => e.status === "pending")
+      .filter((e) => {
+        if (e.status !== "pending") return false;
+        if (bucket === "relance") {
+          return e.kind === "sequence" && (e.sequenceStep === 1 || e.sequenceStep === 2);
+        }
+        if (bucket === "capped") {
+          return e.kind === "campaign" || (e.kind === "sequence" && e.sequenceStep === 0);
+        }
+        return true;
+      })
       .sort((a, b) => a.priority - b.priority || a.createdAt.getTime() - b.createdAt.getTime());
     const head = pending[0];
     if (!head) return null;
@@ -252,6 +261,83 @@ describe("send-tick — quota 25 tenu sur double exécution", () => {
     expect(r2.sent).toBe(0);
     expect(r2.quotaReached).toBe(true);
     expect(smtp.send).toHaveBeenCalledTimes(5); // pas d'appel supplémentaire
+  });
+});
+
+describe("send-tick — relances (step 1/2) échappent au dailyCap", () => {
+  it("cap=5, 3 relances + 3 step 0 + 3 campagnes pending → 3 relances + 2 step 0 envoyés (cap consommé)", async () => {
+    // Les relances passent sans être bloquées PAR le cap, mais elles y
+    // participent dans le compte : elles consomment donc l'espace disponible.
+    // 3 relances + 2 step 0 = 5 → le 3ᵉ step 0 et les campagnes restent pending.
+    settingsState = baseSettings({ dailyCap: 5 });
+    const t0 = Date.now();
+    queue = [
+      makeEntry({ _id: "r1", sequenceStep: 1, priority: 1, createdAt: new Date(t0) }),
+      makeEntry({ _id: "r2", sequenceStep: 2, priority: 1, createdAt: new Date(t0 + 1) }),
+      makeEntry({ _id: "r3", sequenceStep: 1, priority: 1, createdAt: new Date(t0 + 2) }),
+      makeEntry({ _id: "f1", sequenceStep: 0, priority: 2, createdAt: new Date(t0 + 3) }),
+      makeEntry({ _id: "f2", sequenceStep: 0, priority: 2, createdAt: new Date(t0 + 4) }),
+      makeEntry({ _id: "f3", sequenceStep: 0, priority: 2, createdAt: new Date(t0 + 5) }),
+      makeEntry({ _id: "c1", kind: "campaign", sequenceStep: null, campaignId: "ca", priority: 3, createdAt: new Date(t0 + 6) }),
+      makeEntry({ _id: "c2", kind: "campaign", sequenceStep: null, campaignId: "ca", priority: 3, createdAt: new Date(t0 + 7) }),
+      makeEntry({ _id: "c3", kind: "campaign", sequenceStep: null, campaignId: "ca", priority: 3, createdAt: new Date(t0 + 8) }),
+    ];
+    const smtp = { send: vi.fn(async () => ({ messageId: `<${Math.random()}>` })) };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+
+    const r = await runSendLoop({ smtp, twenty: null, now: new Date() });
+
+    expect(r.sent).toBe(5);
+    expect(r.quotaReached).toBe(true);
+    expect(queue.filter((e) => e.status === "sent").map((e) => e._id).sort()).toEqual(["f1", "f2", "r1", "r2", "r3"]);
+    expect(queue.filter((e) => e.status === "pending").map((e) => e._id).sort()).toEqual(["c1", "c2", "c3", "f3"]);
+  });
+
+  it("cap=2, 3 relances pending → 3 relances envoyées (cap dépassé, aucune campagne)", async () => {
+    // Cœur de la spec : quoi qu'il arrive, les relances partent — même si le
+    // total dépasse le cap. Aucune campagne n'est autorisée dans ce cas.
+    settingsState = baseSettings({ dailyCap: 2 });
+    queue = [
+      makeEntry({ _id: "r1", sequenceStep: 1, priority: 1 }),
+      makeEntry({ _id: "r2", sequenceStep: 2, priority: 1 }),
+      makeEntry({ _id: "r3", sequenceStep: 1, priority: 1 }),
+      makeEntry({ _id: "c1", kind: "campaign", sequenceStep: null, campaignId: "ca", priority: 3 }),
+    ];
+    const smtp = { send: vi.fn(async () => ({ messageId: `<${Math.random()}>` })) };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+
+    const r = await runSendLoop({ smtp, twenty: null, now: new Date() });
+
+    expect(r.sent).toBe(3);
+    expect(r.quotaReached).toBe(true);
+    expect(queue.filter((e) => e.status === "sent").map((e) => e._id).sort()).toEqual(["r1", "r2", "r3"]);
+    expect(queue.find((e) => e._id === "c1")!.status).toBe("pending");
+  });
+
+  it("cap=0, seule une relance pending → envoyée quand même", async () => {
+    settingsState = baseSettings({ dailyCap: 0 });
+    queue = [makeEntry({ _id: "r1", sequenceStep: 2, priority: 1 })];
+    const smtp = { send: vi.fn(async () => ({ messageId: "<x>" })) };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+
+    const r = await runSendLoop({ smtp, twenty: null, now: new Date() });
+
+    expect(r.sent).toBe(1);
+    expect(queue[0]!.status).toBe("sent");
+  });
+
+  it("cap=0, uniquement du step 0 pending → 0 envoi, quotaReached", async () => {
+    settingsState = baseSettings({ dailyCap: 0 });
+    queue = [makeEntry({ _id: "f1", sequenceStep: 0, priority: 2 })];
+    const smtp = { send: vi.fn() };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+
+    const r = await runSendLoop({ smtp, twenty: null, now: new Date() });
+
+    expect(r.sent).toBe(0);
+    expect(r.quotaReached).toBe(true);
+    expect(smtp.send).not.toHaveBeenCalled();
+    expect(queue[0]!.status).toBe("pending");
   });
 });
 

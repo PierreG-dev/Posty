@@ -111,14 +111,31 @@ export async function listQueue(query: ListQueueQuery = {}): Promise<MailQueueEn
 }
 
 /**
+ * Bucket de claim pour séparer ce qui échappe au `dailyCap` (relances de
+ * séquence, prioritaires et intouchables) de ce qui y est soumis (step 0 et
+ * campagnes). `undefined` = pas de filtre (comportement historique).
+ *
+ * - `"relance"` : séquence step 1 ou 2 — sortent quoi qu'il arrive.
+ * - `"capped"`  : séquence step 0 OU campagne — soumis au cap quotidien.
+ */
+export type ClaimBucket = "relance" | "capped";
+
+/**
  * Passe atomiquement une entrée de `pending` à `sending`. Le sender l'utilise
  * comme claim : deux processus concurrents ne peuvent pas récupérer la même
  * entrée.
  */
-export async function claimNextPending(): Promise<MailQueueEntry | null> {
+export async function claimNextPending(bucket?: ClaimBucket): Promise<MailQueueEntry | null> {
   await connectDb();
+  const filter: Record<string, unknown> = { status: "pending" };
+  if (bucket === "relance") {
+    filter.kind = "sequence";
+    filter.sequenceStep = { $in: [1, 2] };
+  } else if (bucket === "capped") {
+    filter.$or = [{ kind: "campaign" }, { kind: "sequence", sequenceStep: 0 }];
+  }
   const doc = await MailQueueModel.findOneAndUpdate(
-    { status: "pending" },
+    filter,
     { $set: { status: "sending" } },
     {
       new: true,

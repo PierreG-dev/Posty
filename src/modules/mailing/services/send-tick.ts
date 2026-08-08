@@ -130,19 +130,25 @@ async function runSendLoopInner(
   let failed = 0;
   let quotaReached = false;
 
-  // Boucle : tant qu'il reste des `pending` et du quota, on envoie.
+  // Boucle : on sert d'abord les relances (step 1|2) qui échappent au cap —
+  // le respect du délai d'onboarding est prioritaire sur toute limite. Puis,
+  // si le cap n'est pas encore atteint, on sert le reste (step 0 + campagnes).
   // Recompter le quota à CHAQUE itération : c'est ce qui rend la boucle
   // ré-entrante face à un double appel du job.
   // eslint-disable-next-line no-constant-condition
   while (true) {
-    const already = await countSentOnParisDay(now);
-    if (already >= settings.dailyCap) {
-      quotaReached = true;
-      logger.info("mailing.send.quota_reached", { dailyCap: settings.dailyCap });
-      break;
+    // 1) Relance en priorité, sans check de cap.
+    let claimed = await claimNextPending("relance");
+    if (!claimed) {
+      // 2) Plus de relance : on vérifie le cap avant de servir step 0 ou campagne.
+      const already = await countSentOnParisDay(now);
+      if (already >= settings.dailyCap) {
+        quotaReached = true;
+        logger.info("mailing.send.quota_reached", { dailyCap: settings.dailyCap });
+        break;
+      }
+      claimed = await claimNextPending("capped");
     }
-
-    const claimed = await claimNextPending();
     if (!claimed) break;
 
     const outcome = await processEntry(claimed, settings, smtp, twenty, imap, now);
