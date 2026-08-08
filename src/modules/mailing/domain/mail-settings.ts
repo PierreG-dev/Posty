@@ -18,8 +18,10 @@ export const jitterSchema = z
   .refine((v) => v.maxSeconds >= v.minSeconds, { message: "maxSeconds >= minSeconds" });
 
 export const sequenceCfgSchema = z.object({
-  // CDC-02 §4.1 : délais en jours après le mail step 0 → step 1 → step 2 → fin.
-  delays: z.array(z.number().int().min(0).max(365)).length(3),
+  // délais en jours entre deux mails de séquence : [0→1, 1→2]. Il n'y a rien
+  // après step 2 : la sortie de séquence est portée par followupCount>2, pas
+  // par un délai (§5.2, l'éligibilité skip followupCount>2 pour toujours).
+  delays: z.array(z.number().int().min(0).max(365)).length(2),
   clientRelanceDays: z.number().int().min(0).default(60), // conservé, inutilisé v1 (§5.3)
 });
 
@@ -70,7 +72,7 @@ export const mailSettingsInputSchema = z.object({
   ]),
   dailyCap: z.number().int().min(1).max(500).default(25),
   jitter: jitterSchema.default({ minSeconds: 45, maxSeconds: 180 }),
-  sequence: sequenceCfgSchema.default({ delays: [5, 9, 60], clientRelanceDays: 60 }),
+  sequence: sequenceCfgSchema.default({ delays: [5, 9], clientRelanceDays: 60 }),
   smtp: smtpCfgSchema.default({}),
   imap: imapCfgSchema.default({}),
   twenty: twentyCfgSchema.default({}),

@@ -151,7 +151,7 @@ function baseSettings(overrides: any = {}) {
     sendDays: [],
     dailyCap: 25,
     jitter: { minSeconds: 0, maxSeconds: 0 }, // 0 = pas de sleep dans les tests
-    sequence: { delays: [5, 9, 60], clientRelanceDays: 60 },
+    sequence: { delays: [5, 9], clientRelanceDays: 60 },
     smtp: { host: "smtp.local", port: 587, secure: false, user: "u", pass: "p", from: "me@local" },
     imap: { host: "", port: 993, user: "", pass: "", archiveFolder: "Posty", inboxFolder: "INBOX", spamFolder: "Spam" },
     twenty: { apiUrl: "" },
@@ -316,8 +316,8 @@ describe("send-tick — pause tardive n'envoie pas et NE consomme PAS le quota",
 });
 
 describe("send-tick — PATCH Twenty après séquence step 0", () => {
-  it("séquence step 0 → PATCH followupCount+1, nextFollowupAt = now + delays[1]", async () => {
-    settingsState = baseSettings({ dailyCap: 25, sequence: { delays: [5, 9, 60], clientRelanceDays: 60 } });
+  it("séquence step 0 → PATCH followupCount+1, nextFollowupAt = now + delays[0]", async () => {
+    settingsState = baseSettings({ dailyCap: 25, sequence: { delays: [5, 9], clientRelanceDays: 60 } });
     twentyCompanies.set("cSeq", {
       id: "cSeq",
       name: "Acme",
@@ -343,12 +343,12 @@ describe("send-tick — PATCH Twenty après séquence step 0", () => {
     expect(p.followupCount).toBe(1);
     expect(p.lastMessageId).toBe("<msgSeq>");
     expect(p.toContact).toBe(false);
-    // nextFollowupAt = sentAt (horloge réelle) + delays[1] jours. On mesure
+    // nextFollowupAt = sentAt (horloge réelle) + delays[0] jours. On mesure
     // par rapport au sentAt effectif consigné dans mail_log.
     const nextAt = DateTime.fromISO(p.nextFollowupAt);
     const sentAt = DateTime.fromJSDate(sentLog[0]!.sentAt);
     const diffDays = nextAt.diff(sentAt, "days").days;
-    expect(Math.abs(diffDays - 9)).toBeLessThan(0.01);
+    expect(Math.abs(diffDays - 5)).toBeLessThan(0.01);
   });
 
   it("campagne → PAS de PATCH Twenty", async () => {

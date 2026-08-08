@@ -16,7 +16,7 @@ vi.mock("@/modules/mailing/repositories/mail-settings-repo", () => ({
     sendDays: [],
     dailyCap: 25,
     jitter: { minSeconds: 45, maxSeconds: 180 },
-    sequence: { delays: [5, 9, 60], clientRelanceDays: 60 },
+    sequence: { delays: [5, 9], clientRelanceDays: 60 },
     smtp: { host: "", port: 587, secure: false, user: "", pass: "", from: "" },
     imap: { host: "", port: 993, user: "", pass: "", archiveFolder: "Posty" },
     twenty: { apiUrl: "" },

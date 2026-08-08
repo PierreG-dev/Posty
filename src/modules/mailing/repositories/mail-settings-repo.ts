@@ -20,7 +20,10 @@ function toDomain(doc: MailSettingsDoc): MailSettings {
       maxSeconds: (doc.jitter.maxSeconds ?? 180) as number,
     },
     sequence: {
-      delays: (doc.sequence.delays ?? []).map((n) => (n ?? 0) as number),
+      // Truncate à 2 : les singletons persistés avant le passage à length(2)
+      // avaient [0→1, 1→2, 2→FIN]. Le 3ᵉ élément était mort — on l'ignore
+      // silencieusement à la lecture pour ne pas casser la validation zod.
+      delays: (doc.sequence.delays ?? []).slice(0, 2).map((n) => (n ?? 0) as number),
       clientRelanceDays: doc.sequence.clientRelanceDays,
     },
     smtp: {

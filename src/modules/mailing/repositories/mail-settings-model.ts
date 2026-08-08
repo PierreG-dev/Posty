@@ -58,7 +58,7 @@ const mailSettingsSchema = new Schema(
     },
     dailyCap: { type: Number, default: 25 },
     jitter: { type: jitterSchema, default: () => ({ minSeconds: 45, maxSeconds: 180 }) },
-    sequence: { type: sequenceSchema, default: () => ({ delays: [5, 9, 60], clientRelanceDays: 60 }) },
+    sequence: { type: sequenceSchema, default: () => ({ delays: [5, 9], clientRelanceDays: 60 }) },
     smtp: { type: smtpSchema, default: () => ({}) },
     imap: { type: imapSchema, default: () => ({}) },
     twenty: { type: twentyCfgSchema, default: () => ({}) },

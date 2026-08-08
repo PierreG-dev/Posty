@@ -7,7 +7,7 @@ const baseSettings = {
   sendDays: [],
   dailyCap: 25,
   jitter: { minSeconds: 0, maxSeconds: 0 },
-  sequence: { delays: [5, 9, 60], clientRelanceDays: 60 },
+  sequence: { delays: [5, 9], clientRelanceDays: 60 },
   smtp: { host: "", port: 587, secure: false, user: "", pass: "", from: "" },
   imap: { host: "", port: 993, user: "", pass: "", archiveFolder: "Posty", inboxFolder: "INBOX", spamFolder: "Spam" },
   twenty: { apiUrl: "" },
@@ -36,7 +36,7 @@ function co(overrides: any = {}) {
 }
 
 describe("buildAfterSendPatch", () => {
-  it("step 0 → next = now + delays[1] = 9 j, toContact=false, PATCH exhaustif", () => {
+  it("step 0 → next = now + delays[0] = 5 j, toContact=false, PATCH exhaustif", () => {
     const sentAt = new Date("2026-07-16T12:00:00Z");
     const patch = buildAfterSendPatch({
       company: co({ followupCount: 0, messageReferences: null }),
@@ -49,6 +49,20 @@ describe("buildAfterSendPatch", () => {
     expect(patch.lastMessageId).toBe("<a>");
     expect(patch.toContact).toBe(false);
     expect(patch.messageReferences).toBe("<a>");
+    const next = DateTime.fromISO(patch.nextFollowupAt!);
+    expect(next.diff(DateTime.fromJSDate(sentAt), "days").days).toBeCloseTo(5, 0);
+  });
+
+  it("step 1 → next = now + delays[1] = 9 j", () => {
+    const sentAt = new Date("2026-07-16T12:00:00Z");
+    const patch = buildAfterSendPatch({
+      company: co({ followupCount: 1 }),
+      step: 1,
+      messageId: "<b>",
+      sentAt,
+      settings: baseSettings,
+    });
+    expect(patch.followupCount).toBe(2);
     const next = DateTime.fromISO(patch.nextFollowupAt!);
     expect(next.diff(DateTime.fromJSDate(sentAt), "days").days).toBeCloseTo(9, 0);
   });

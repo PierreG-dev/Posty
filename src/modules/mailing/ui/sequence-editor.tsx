@@ -139,7 +139,7 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
           </Field>
         </div>
 
-        <Field label="Délais séquence (jours) — step 0→1, 1→2, 2→fin">
+        <Field label="Délais séquence (jours) — step 0→1, 1→2">
           <div className="flex gap-2">
             {settings.sequence.delays.map((d, i) => (
               <Input

@@ -20,15 +20,17 @@ export interface AfterSendContext {
  * - `lastContactedAt` = maintenant (UTC ISO)
  * - `lastMessageId` = <Message-ID>
  * - `messageReferences` = concat des Message-Id du fil (préfixe existant)
- * - `nextFollowupAt` = maintenant + delays[step+1] jours si next step existe,
- *   sinon on laisse `nextFollowupAt` inchangé (ne pas transmettre le champ).
+ * - `nextFollowupAt` = maintenant + delays[step] jours (delay APRÈS l'envoi
+ *   du step qu'on vient de faire, i.e. délai avant le step suivant).
+ *   Après le step 2, il n'y a plus rien : delays est de longueur 2, donc
+ *   delays[2] est undefined et on ne renseigne pas nextFollowupAt. Le prospect
+ *   sort de la séquence de fait (l'éligibilité skip followupCount > 2).
  * - `toContact` : passe à `false` sur step 0 → 1 → 2 (le contact est en cours
  *   de traitement, la sortie de l'entonnoir).
  * En dryRun, `applyTwentyAfterSend` n'est pas appelée (§plan) — le send-tick
  * skip la partie Twenty.
  */
 export function buildAfterSendPatch(ctx: AfterSendContext): TwentyCompanyPatch {
-  const nextStep = ctx.step + 1;
   const delays = ctx.settings.sequence.delays;
   const patch: TwentyCompanyPatch = {
     followupCount: (ctx.company.followupCount ?? 0) + 1,
@@ -37,8 +39,9 @@ export function buildAfterSendPatch(ctx: AfterSendContext): TwentyCompanyPatch {
     messageReferences: joinReferences(ctx.company.messageReferences, ctx.messageId),
     toContact: false,
   };
-  if (nextStep <= 2 && delays[nextStep] != null) {
-    const nextAt = DateTime.fromJSDate(ctx.sentAt).plus({ days: delays[nextStep] });
+  const delayForNext = delays[ctx.step];
+  if (delayForNext != null) {
+    const nextAt = DateTime.fromJSDate(ctx.sentAt).plus({ days: delayForNext });
     patch.nextFollowupAt = nextAt.toUTC().toISO() ?? undefined;
   }
   return patch;

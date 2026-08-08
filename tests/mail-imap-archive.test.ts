@@ -44,7 +44,7 @@ vi.mock("@/modules/mailing/repositories/mail-settings-repo", () => ({
     sendDays: [],
     dailyCap: 25,
     jitter: { minSeconds: 0, maxSeconds: 0 },
-    sequence: { delays: [5, 9, 60], clientRelanceDays: 60 },
+    sequence: { delays: [5, 9], clientRelanceDays: 60 },
     smtp: { host: "smtp.local", port: 587, secure: false, user: "u", pass: "p", from: "me@local" },
     imap: {
       host: "imap.local",
@@ -200,7 +200,7 @@ describe("send-tick — archivage IMAP", () => {
         sendDays: [],
         dailyCap: 25,
         jitter: { minSeconds: 0, maxSeconds: 0 },
-        sequence: { delays: [5, 9, 60], clientRelanceDays: 60 },
+        sequence: { delays: [5, 9], clientRelanceDays: 60 },
         smtp: { host: "smtp.local", port: 587, secure: false, user: "u", pass: "p", from: "me@local" },
         imap: { host: "imap.local", port: 993, user: "u", pass: "p", archiveFolder: "Posty", inboxFolder: "INBOX", spamFolder: "Spam" },
         twenty: { apiUrl: "" },
