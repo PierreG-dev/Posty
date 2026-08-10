@@ -64,31 +64,68 @@ export default async function MailingDashboardPage() {
 
       {/* Bloc quota — la conséquence assumée du choix de priorité doit être
           visible (§plan). */}
-      <Card className="p-5 space-y-3">
-        <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">
-          Quota du jour
-        </div>
-        <div className="font-mono text-2xl">
-          {sentToday.total}/{settings.dailyCap}
-          <span className="text-fg-muted text-sm ml-2">
-            · {sentToday.byPriority.p1} relances · {sentToday.byPriority.p2} premiers · {sentToday.byPriority.p3} campagnes
-          </span>
-        </div>
-        <div className="text-sm text-fg-muted">
-          {pending.total} en attente
-          <span className="ml-2 font-mono">
-            (p1 {pending.byPriority.p1} · p2 {pending.byPriority.p2} · p3 {pending.byPriority.p3})
-          </span>
-        </div>
-        <div className="text-sm text-fg-muted">
-          Prochain créneau :{" "}
-          <span className="font-mono">
-            {nextSlot
-              ? nextSlot.setZone(PARIS).toFormat("EEE dd LLL HH:mm 'Paris'", { locale: "fr" })
-              : "—"}
-          </span>
-        </div>
+      <Card className="p-5 space-y-4">
         <div>
+          <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">
+            Quota du jour
+          </div>
+          <div className="font-mono text-2xl mt-1">
+            {sentToday.total}
+            <span className="text-fg-muted">/{settings.dailyCap}</span>
+          </div>
+        </div>
+
+        <div className="border-t border-border pt-3">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-xs font-mono uppercase tracking-wider text-fg-muted">
+                <th className="text-left font-normal pb-2">Catégorie</th>
+                <th className="text-right font-normal pb-2 w-24">Envoyés</th>
+                <th className="text-right font-normal pb-2 w-24">En attente</th>
+              </tr>
+            </thead>
+            <tbody className="font-mono">
+              <tr>
+                <td className="py-1">
+                  Relances <span className="text-fg-muted text-xs">(step 1 · 2)</span>
+                </td>
+                <td className="text-right">{sentToday.byPriority.p1}</td>
+                <td className="text-right">{pending.byPriority.p1}</td>
+              </tr>
+              <tr>
+                <td className="py-1">
+                  Premiers contacts <span className="text-fg-muted text-xs">(step 0)</span>
+                </td>
+                <td className="text-right">{sentToday.byPriority.p2}</td>
+                <td className="text-right">{pending.byPriority.p2}</td>
+              </tr>
+              <tr>
+                <td className="py-1">Campagnes</td>
+                <td className="text-right">{sentToday.byPriority.p3}</td>
+                <td className="text-right">{pending.byPriority.p3}</td>
+              </tr>
+              <tr className="border-t border-border">
+                <td className="pt-2 text-fg-muted text-xs">Total</td>
+                <td className="text-right pt-2">{sentToday.total}</td>
+                <td className="text-right pt-2">{pending.total}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="text-xs text-fg-muted mt-3">
+            Les <b>relances</b> échappent au quota et sortent quoi qu&apos;il arrive. Les
+            <b> premiers contacts</b> et <b>campagnes</b> attendent qu&apos;un créneau ouvre.
+          </p>
+        </div>
+
+        <div className="border-t border-border pt-3 flex items-center justify-between">
+          <div className="text-sm text-fg-muted">
+            Prochain créneau :{" "}
+            <span className="font-mono text-fg">
+              {nextSlot
+                ? nextSlot.setZone(PARIS).toFormat("EEE dd LLL HH:mm 'Paris'", { locale: "fr" })
+                : "—"}
+            </span>
+          </div>
           <Link href="/mailing/queue" className="text-accent text-sm hover:underline">
             Voir la file →
           </Link>
