@@ -1,6 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DateTime } from "luxon";
-import { buildAfterSendPatch } from "@/modules/mailing/services/twenty-patch-after-send";
+import {
+  applyTwentyAfterSend,
+  buildAfterSendPatch,
+} from "@/modules/mailing/services/twenty-patch-after-send";
+import { logger } from "@/modules/shared/logger";
 
 const baseSettings = {
   _id: "singleton" as const,
@@ -88,5 +92,79 @@ describe("buildAfterSendPatch", () => {
       settings: baseSettings,
     });
     expect(patch.messageReferences).toBe("<prev1> <prev2> <new>");
+  });
+
+  it("followupCount déterministe : step 0 stampe 1 même si Twenty a fc=5 (drift externe)", () => {
+    // Cas Next Forma : un tiers a écrit followupCount avant le PATCH Posty.
+    // Le patch DOIT reposer la valeur attendue (step+1), pas incrémenter la
+    // valeur lue. Sinon on dérive à chaque envoi.
+    const patch = buildAfterSendPatch({
+      company: co({ followupCount: 5 }),
+      step: 0,
+      messageId: "<x>",
+      sentAt: new Date(),
+      settings: baseSettings,
+    });
+    expect(patch.followupCount).toBe(1);
+  });
+});
+
+describe("applyTwentyAfterSend — drift detection", () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  function makeTwenty() {
+    const calls: Array<{ id: string; patch: unknown }> = [];
+    return {
+      calls,
+      client: {
+        async listCompanies() {
+          return { items: [], nextCursor: null };
+        },
+        async getCompany() {
+          return null;
+        },
+        async patchCompany(id: string, patch: unknown) {
+          calls.push({ id, patch });
+        },
+        async ping() {
+          return { ok: true } as const;
+        },
+      },
+    };
+  }
+
+  it("log warn quand company.followupCount != step", async () => {
+    const t = makeTwenty();
+    await applyTwentyAfterSend(t.client, {
+      company: co({ followupCount: 3 }),
+      step: 0,
+      messageId: "<x>",
+      sentAt: new Date(),
+      settings: baseSettings,
+    });
+    expect(warnSpy).toHaveBeenCalledWith(
+      "mailing.twenty.followup_drift",
+      expect.objectContaining({ companyId: "cA", step: 0, expected: 0, actual: 3 }),
+    );
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("pas de warn quand company.followupCount === step", async () => {
+    const t = makeTwenty();
+    await applyTwentyAfterSend(t.client, {
+      company: co({ followupCount: 1 }),
+      step: 1,
+      messageId: "<x>",
+      sentAt: new Date(),
+      settings: baseSettings,
+    });
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 });

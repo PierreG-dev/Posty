@@ -1,4 +1,5 @@
 import { DateTime } from "luxon";
+import { logger } from "@/modules/shared/logger";
 import type { TwentyClient, TwentyCompany, TwentyCompanyPatch } from "@/modules/mailing/twenty/types";
 import type { MailSettings } from "@/modules/mailing/domain/mail-settings";
 
@@ -32,8 +33,12 @@ export interface AfterSendContext {
  */
 export function buildAfterSendPatch(ctx: AfterSendContext): TwentyCompanyPatch {
   const delays = ctx.settings.sequence.delays;
+  // §6.2 — followupCount déterministe par le step envoyé (0→1, 1→2, 2→3),
+  // pas un incrément relatif à ctx.company.followupCount. Sinon une écriture
+  // tierce entre `getCompany` et `patchCompany` (n8n legacy, workflow Twenty,
+  // édition manuelle) dérive le compteur — cf. incident Next Forma 2026-08-11.
   const patch: TwentyCompanyPatch = {
-    followupCount: (ctx.company.followupCount ?? 0) + 1,
+    followupCount: ctx.step + 1,
     lastContactedAt: ctx.sentAt.toISOString(),
     lastMessageId: ctx.messageId,
     messageReferences: joinReferences(ctx.company.messageReferences, ctx.messageId),
@@ -51,6 +56,19 @@ export async function applyTwentyAfterSend(
   twenty: TwentyClient,
   ctx: AfterSendContext,
 ): Promise<void> {
+  const actual = ctx.company.followupCount ?? 0;
+  if (actual !== ctx.step) {
+    // Un tiers a écrit `followupCount` entre l'enqueue et le send : n8n
+    // legacy encore actif, workflow serveur Twenty, script manuel. Le patch
+    // repose la valeur attendue (`step + 1`) quoi qu'il arrive ; on trace
+    // pour pouvoir identifier la source.
+    logger.warn("mailing.twenty.followup_drift", {
+      companyId: ctx.company.id,
+      step: ctx.step,
+      expected: ctx.step,
+      actual,
+    });
+  }
   const patch = buildAfterSendPatch(ctx);
   await twenty.patchCompany(ctx.company.id, patch);
 }
