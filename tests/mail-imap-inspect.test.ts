@@ -23,6 +23,7 @@ interface FakeMeta {
   paused?: boolean;
   pausedReason?: "reply" | "manual" | null;
   bounce?: { kind: "hard" | "soft"; count: number; lastCode: string; lastAt: Date } | null;
+  lastReply?: { from: string; subject: string; snippet: string; at: Date } | null;
 }
 
 let metas: Map<string, FakeMeta> = new Map();
@@ -82,6 +83,10 @@ vi.mock("@/modules/mailing/repositories/company-meta-repo", () => ({
   setPaused: vi.fn(async (companyId: string, paused: boolean, reason: any) => {
     const cur = metas.get(companyId) ?? { companyId };
     metas.set(companyId, { ...cur, paused, pausedReason: reason });
+  }),
+  setLastReply: vi.fn(async (companyId: string, lastReply: any) => {
+    const cur = metas.get(companyId) ?? { companyId };
+    metas.set(companyId, { ...cur, lastReply });
   }),
 }));
 
@@ -274,6 +279,11 @@ describe("imap-inspect — réponses", () => {
     expect(cancelledForCompany).toEqual(["c-acme"]);
     expect(twentyPatchCalls).toHaveLength(0); // ← critère : aucun statut auto
     expect(notifyCalls.some((m) => m.includes("a répondu"))).toBe(true);
+    // Extrait stocké pour /mailing/inbox.
+    expect(metas.get("c-acme")?.lastReply).toMatchObject({
+      from: "prospect@acme.io",
+      snippet: "Merci de votre message.",
+    });
   });
 
   it("réponse déjà traitée (meta.paused=reply) → pas de re-notif ni re-cancel", async () => {

@@ -1,90 +1,128 @@
-import { DateTime } from "luxon";
-import { Inbox } from "lucide-react";
-import { PARIS } from "@/modules/shared/luxon";
+import { ExternalLink, Inbox } from "lucide-react";
+import { formatParis } from "@/modules/shared/luxon";
 import { Alert, Badge, Card } from "@/modules/shared/ui/primitives";
-import { listMeta } from "@/modules/mailing/repositories/company-meta-repo";
-import { twentyFromEnv } from "@/modules/mailing/twenty";
-import { InboxRowActions } from "./InboxRowActions";
+import { loadInbox, type InboxRow } from "@/modules/mailing/services/contact-actions";
+import { ContactActionButtons, type ContactAction } from "@/modules/mailing/ui/contact-action-buttons";
 
 export const dynamic = "force-dynamic";
 
-// §8.2 CDC-02 — les réponses (`paused: reply`) sont les SEULES choses qui
-// demandent une action humaine. Une page dédiée avec deux boutons par ligne :
-// « Passer en CLIENT » / « Reprendre la séquence ».
+// §8.2 CDC-02 — ce qui demande une action humaine : réponses à traiter en
+// tête, puis pauses manuelles et hard bounces (réhabilitables).
 export default async function MailingInboxPage() {
-  const [replies, hardBounces] = await Promise.all([
-    listMeta({ paused: true, pausedReason: "reply" }),
-    listMeta({ bounceKind: "hard" }),
-  ]);
-
-  const twenty = twentyFromEnv();
-  const enriched = await Promise.all(
-    replies.map(async (m) => {
-      let name = m.companyId;
-      if (twenty) {
-        try {
-          const c = await twenty.getCompany(m.companyId);
-          if (c) name = c.name;
-        } catch {
-          // ignore
-        }
-      }
-      return { ...m, name };
-    }),
-  );
+  const { replies, manualPauses, hardBounces, twentyError } = await loadInbox();
 
   return (
-    <div className="p-8 space-y-6 max-w-5xl">
+    <div className="p-8 space-y-8 max-w-5xl">
       <header className="flex items-center gap-3">
         <Inbox size={22} strokeWidth={1.5} className="text-accent" />
-        <h1 className="text-xl font-semibold">Boîte — Actions à traiter</h1>
+        <h1 className="text-xl font-semibold">Boîte — actions à traiter</h1>
       </header>
 
-      {replies.length === 0 ? (
-        <Alert tone="info">Aucune réponse en attente. Tout est calme.</Alert>
-      ) : (
-        <section className="space-y-3">
-          <h2 className="text-sm font-mono uppercase tracking-wider text-fg-muted">
-            💬 Réponses en attente ({replies.length})
-          </h2>
-          {enriched.map((m) => (
-            <Card key={m.companyId} className="p-4 flex items-center justify-between gap-4">
-              <div>
-                <div className="font-semibold">{m.name}</div>
-                <div className="text-xs text-fg-muted font-mono">
-                  {m.pausedAt
-                    ? DateTime.fromJSDate(m.pausedAt).setZone(PARIS).toFormat("dd LLL HH:mm", { locale: "fr" })
-                    : "—"}
-                  {" · "}
-                  {m.companyId}
+      {twentyError ? <Alert tone="warning">{twentyError}</Alert> : null}
+
+      <Section title="Réponses en attente" count={replies.length} empty="Aucune réponse en attente. Tout est calme.">
+        {replies.map((r) => (
+          <ContactCard key={r.meta.companyId} row={r} actions={["promote", "resume"]}>
+            {r.meta.lastReply ? (
+              <div className="mt-3 rounded-md border border-border bg-bg p-3 space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+                  <span className="font-mono">{r.meta.lastReply.from}</span>
+                  <span>·</span>
+                  <span className="font-mono">{formatParis(r.meta.lastReply.at, "dd/LL HH:mm")}</span>
                 </div>
+                {r.meta.lastReply.subject ? <div className="text-sm font-medium">{r.meta.lastReply.subject}</div> : null}
+                {r.meta.lastReply.snippet ? (
+                  <p className="text-sm text-fg-muted whitespace-pre-wrap">{r.meta.lastReply.snippet}</p>
+                ) : (
+                  <p className="text-xs text-fg-muted italic">Pas d&apos;extrait texte (mail HTML uniquement).</p>
+                )}
               </div>
-              <InboxRowActions companyId={m.companyId} />
-            </Card>
+            ) : null}
+          </ContactCard>
+        ))}
+      </Section>
+
+      {manualPauses.length > 0 ? (
+        <Section title="Pauses manuelles" count={manualPauses.length}>
+          {manualPauses.map((r) => (
+            <ContactCard key={r.meta.companyId} row={r} actions={["resume"]} />
           ))}
-        </section>
-      )}
+        </Section>
+      ) : null}
 
       {hardBounces.length > 0 ? (
-        <section className="space-y-3">
-          <h2 className="text-sm font-mono uppercase tracking-wider text-fg-muted">
-            🚨 Hard bounces récents ({hardBounces.length})
-          </h2>
-          {hardBounces.slice(0, 20).map((m) => (
-            <Card key={m.companyId} className="p-4 flex items-center justify-between gap-4">
-              <div>
-                <div className="font-mono text-sm">{m.companyId}</div>
-                <div className="text-xs text-fg-muted">
-                  {m.bounce?.lastCode ?? "—"} · {m.bounce?.lastAt
-                    ? DateTime.fromJSDate(m.bounce.lastAt).setZone(PARIS).toFormat("dd LLL HH:mm", { locale: "fr" })
-                    : "—"}
-                </div>
+        <Section title="Hard bounces" count={hardBounces.length}>
+          {hardBounces.map((r) => (
+            <ContactCard key={r.meta.companyId} row={r} actions={["reactivate"]}>
+              <div className="mt-1 text-xs text-fg-muted font-mono">
+                {r.meta.bounce?.lastCode ?? "—"}
+                {r.meta.bounce?.lastAt ? ` · ${formatParis(r.meta.bounce.lastAt, "dd/LL/yyyy HH:mm")}` : ""}
+                {" · sorti de l'auto (isAutoHandled=false)"}
               </div>
-              <Badge tone="failed">isAutoHandled=false</Badge>
-            </Card>
+            </ContactCard>
           ))}
-        </section>
+        </Section>
       ) : null}
     </div>
+  );
+}
+
+function Section({
+  title,
+  count,
+  empty,
+  children,
+}: {
+  title: string;
+  count: number;
+  empty?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-sm font-mono uppercase tracking-wider text-fg-muted">
+        {title} ({count})
+      </h2>
+      {count === 0 && empty ? <Alert tone="info">{empty}</Alert> : <div className="space-y-3">{children}</div>}
+    </section>
+  );
+}
+
+function ContactCard({
+  row,
+  actions,
+  children,
+}: {
+  row: InboxRow;
+  actions: ContactAction[];
+  children?: React.ReactNode;
+}) {
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold truncate">{row.name}</span>
+            {row.twentyUrl ? (
+              <a
+                href={row.twentyUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-fg-muted hover:text-accent"
+                title="Ouvrir dans Twenty"
+              >
+                <ExternalLink size={14} strokeWidth={1.5} />
+              </a>
+            ) : null}
+            {row.meta.pausedAt ? (
+              <Badge tone="neutral">depuis {formatParis(row.meta.pausedAt, "dd/LL")}</Badge>
+            ) : null}
+          </div>
+          <div className="text-xs font-mono text-fg-muted truncate">{row.email ?? row.meta.companyId}</div>
+        </div>
+        <ContactActionButtons companyId={row.meta.companyId} actions={actions} />
+      </div>
+      {children}
+    </Card>
   );
 }

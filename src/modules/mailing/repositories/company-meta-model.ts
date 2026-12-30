@@ -11,6 +11,18 @@ const bounceSchema = new Schema(
   { _id: false },
 );
 
+// Dernière réponse détectée (IMAP) — affichée dans /mailing/inbox pour
+// décider sans ouvrir la boîte mail.
+const lastReplySchema = new Schema(
+  {
+    from: { type: String, default: "" },
+    subject: { type: String, default: "" },
+    snippet: { type: String, default: "" },
+    at: { type: Date, required: true },
+  },
+  { _id: false },
+);
+
 const companyMetaSchema = new Schema(
   {
     companyId: { type: String, required: true, unique: true, index: true },
@@ -20,6 +32,7 @@ const companyMetaSchema = new Schema(
     pausedReason: { type: String, enum: PAUSED_REASONS, default: null },
     pausedAt: { type: Date, default: null },
     bounce: { type: bounceSchema, default: null },
+    lastReply: { type: lastReplySchema, default: null },
   },
   { timestamps: { createdAt: false, updatedAt: true }, collection: "company_meta" },
 );

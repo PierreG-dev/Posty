@@ -1,5 +1,5 @@
 import { connectDb } from "@/modules/shared/db/mongoose";
-import type { Bounce, CompanyMeta } from "@/modules/mailing/domain/company-meta";
+import type { Bounce, CompanyMeta, LastReply } from "@/modules/mailing/domain/company-meta";
 import { CompanyMetaModel, type CompanyMetaDoc } from "./company-meta-model";
 
 type WithTs = CompanyMetaDoc & { updatedAt: Date };
@@ -19,6 +19,14 @@ function toDomain(doc: WithTs): CompanyMeta {
           count: doc.bounce.count,
           lastAt: doc.bounce.lastAt,
           lastCode: doc.bounce.lastCode,
+        }
+      : null,
+    lastReply: doc.lastReply
+      ? {
+          from: doc.lastReply.from ?? "",
+          subject: doc.lastReply.subject ?? "",
+          snippet: doc.lastReply.snippet ?? "",
+          at: doc.lastReply.at,
         }
       : null,
     updatedAt: doc.updatedAt,
@@ -43,11 +51,17 @@ export async function listMetaByIds(companyIds: readonly string[]): Promise<Map<
  * l'a éditée à la main (§6.1 — la salutation est éditable, et la main humaine
  * gagne sur l'IA).
  */
-export async function setGeneratedGreeting(companyId: string, greeting: string): Promise<CompanyMeta> {
+export async function setGeneratedGreeting(
+  companyId: string,
+  greeting: string,
+  opts: { force?: boolean } = {},
+): Promise<CompanyMeta> {
   await connectDb();
+  // `force` : régénération demandée explicitement par l'humain (bouton) —
+  // elle écrase une édition manuelle et lève le drapeau.
   const doc = await CompanyMetaModel.findOneAndUpdate(
-    { companyId, greetingEditedByHuman: { $ne: true } },
-    { $set: { greeting } },
+    opts.force ? { companyId } : { companyId, greetingEditedByHuman: { $ne: true } },
+    { $set: opts.force ? { greeting, greetingEditedByHuman: false } : { greeting } },
     { new: true, upsert: false },
   ).lean<WithTs>();
   if (doc) return toDomain(doc);
@@ -99,18 +113,36 @@ export async function setPaused(
  * Métas correspondant à un état donné (§11 dashboard : bandeaux « réponses à
  * traiter · bounces récents »).
  */
-export async function listMeta(filter: {
+export interface MetaFilter {
   paused?: boolean;
   pausedReason?: "reply" | "manual";
   bounceKind?: "hard" | "soft";
-}): Promise<CompanyMeta[]> {
-  await connectDb();
+}
+
+function metaQuery(filter: MetaFilter): Record<string, unknown> {
   const q: Record<string, unknown> = {};
   if (typeof filter.paused === "boolean") q.paused = filter.paused;
   if (filter.pausedReason) q.pausedReason = filter.pausedReason;
   if (filter.bounceKind) q["bounce.kind"] = filter.bounceKind;
-  const docs = await CompanyMetaModel.find(q).sort({ pausedAt: -1 }).limit(200).lean<WithTs[]>();
+  return q;
+}
+
+export async function listMeta(filter: MetaFilter): Promise<CompanyMeta[]> {
+  await connectDb();
+  // Bounces triés par date de bounce, pauses par date de pause.
+  const sort: Record<string, 1 | -1> = filter.bounceKind ? { "bounce.lastAt": -1 } : { pausedAt: -1 };
+  const docs = await CompanyMetaModel.find(metaQuery(filter)).sort(sort).limit(200).lean<WithTs[]>();
   return docs.map(toDomain);
+}
+
+export async function countMeta(filter: MetaFilter): Promise<number> {
+  await connectDb();
+  return CompanyMetaModel.countDocuments(metaQuery(filter));
+}
+
+export async function setLastReply(companyId: string, reply: LastReply): Promise<void> {
+  await connectDb();
+  await CompanyMetaModel.updateOne({ companyId }, { $set: { lastReply: reply } }, { upsert: true });
 }
 
 export async function setBounce(companyId: string, bounce: Bounce | null): Promise<CompanyMeta> {

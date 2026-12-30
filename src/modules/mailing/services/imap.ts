@@ -105,6 +105,37 @@ export async function createImapflowClient(settings: MailSettings): Promise<Imap
   };
 }
 
+export interface ImapProbeResult {
+  folders: string[];
+  missing: string[]; // dossiers configurés absents du serveur
+}
+
+/**
+ * Test de connexion (bouton « Tester IMAP ») : login, liste des dossiers,
+ * vérifie que INBOX / spam / archive existent. Throw sur échec de connexion.
+ */
+export async function probeImap(settings: MailSettings): Promise<ImapProbeResult> {
+  if (!settings.imap.host) throw new Error("IMAP host non configuré");
+  const mod = (await import("imapflow")) as unknown as {
+    ImapFlow: new (opts: unknown) => ImapFlowInstance;
+  };
+  const client = new mod.ImapFlow({
+    host: settings.imap.host,
+    port: settings.imap.port,
+    secure: settings.imap.port === 993,
+    auth: { user: settings.imap.user, pass: settings.imap.pass },
+    logger: false,
+  });
+  await client.connect();
+  try {
+    const folders = (await client.list()).map((m) => m.path);
+    const wanted = [settings.imap.inboxFolder, settings.imap.spamFolder, settings.imap.archiveFolder].filter(Boolean);
+    return { folders, missing: wanted.filter((w) => !folders.includes(w)) };
+  } finally {
+    await client.logout().catch(() => undefined);
+  }
+}
+
 // Sous-typage minimal d'imapflow — on n'importe pas ses types (dep dynamique).
 interface ImapFlowInstance {
   connect(): Promise<void>;

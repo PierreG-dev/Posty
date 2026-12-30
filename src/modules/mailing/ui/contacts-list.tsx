@@ -1,161 +1,248 @@
 "use client";
 
 import * as React from "react";
-import { Alert, Badge, Button, Card, Input } from "@/modules/shared/ui/primitives";
-import type { TwentyCompany, CompanyStatus } from "@/modules/mailing/twenty";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
+import { Alert, Badge, Button, Card, Input, Select } from "@/modules/shared/ui/primitives";
+import { useFeedback } from "@/modules/shared/ui/feedback";
+import { formatParis } from "@/modules/shared/luxon";
+import type { TwentyCompany, CompanyStatus } from "@/modules/mailing/twenty/types";
 import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
+import type { TimelineEvent } from "@/modules/mailing/services/contact-timeline";
+import { ContactActionButtons } from "./contact-action-buttons";
 
-type Row = TwentyCompany & { meta: CompanyMeta | null };
+export type ContactRow = TwentyCompany & {
+  meta: CompanyMeta | null;
+  /** Entrée en file (pending/sending) : « step 1 », « campagne »… */
+  queued: string | null;
+  twentyUrl: string | null;
+};
 
-export function ContactsList({ initial }: { initial: Row[] }) {
-  const [rows, setRows] = React.useState<Row[]>(initial);
+type StateFilter = "ALL" | "AUTO" | "MANUAL" | "PAUSED" | "BOUNCE" | "QUEUED";
+
+const PAGE = 100;
+
+export function ContactsList({ initial, truncated }: { initial: ContactRow[]; truncated: boolean }) {
+  const [rows, setRows] = React.useState<ContactRow[]>(initial);
   const [statusFilter, setStatusFilter] = React.useState<CompanyStatus | "ALL">("ALL");
+  const [stateFilter, setStateFilter] = React.useState<StateFilter>("ALL");
   const [q, setQ] = React.useState("");
+  const [shown, setShown] = React.useState(PAGE);
+
+  // La liste vient du serveur : on la resynchronise après router.refresh().
+  React.useEffect(() => setRows(initial), [initial]);
 
   const visible = React.useMemo(() => {
-    let list = rows;
-    if (statusFilter !== "ALL") list = list.filter((r) => r.status === statusFilter);
-    if (q.trim()) {
-      const needle = q.toLowerCase();
-      list = list.filter((r) => r.name.toLowerCase().includes(needle));
-    }
-    return list;
-  }, [rows, statusFilter, q]);
-
-  async function saveGreeting(id: string, greeting: string) {
-    const res = await fetch(`/api/mailing/contacts/${id}/greeting`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ greeting }),
+    const needle = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (statusFilter !== "ALL" && r.status !== statusFilter) return false;
+      if (stateFilter === "AUTO" && !r.isAutoHandled) return false;
+      if (stateFilter === "MANUAL" && r.isAutoHandled) return false;
+      if (stateFilter === "PAUSED" && !r.meta?.paused) return false;
+      if (stateFilter === "BOUNCE" && !r.meta?.bounce) return false;
+      if (stateFilter === "QUEUED" && !r.queued) return false;
+      if (needle) {
+        const hay = `${r.name} ${r.contactEmail?.primaryEmail ?? ""}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
     });
-    if (res.ok) {
-      const j = (await res.json()) as { meta: CompanyMeta };
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, meta: j.meta } : r)));
-    }
-  }
+  }, [rows, statusFilter, stateFilter, q]);
 
-  async function regenerate(id: string) {
-    const res = await fetch(`/api/mailing/contacts/${id}/greeting`, { method: "POST" });
-    if (res.ok) {
-      const j = (await res.json()) as { meta: CompanyMeta };
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, meta: j.meta } : r)));
-    }
+  React.useEffect(() => setShown(PAGE), [statusFilter, stateFilter, q]);
+
+  function onMetaChanged(id: string, meta: CompanyMeta) {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, meta } : r)));
   }
 
   return (
     <div className="p-8 space-y-4 max-w-6xl">
       <header className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Contacts (Twenty)</h1>
-        <a
-          href={typeof window !== "undefined" ? window.location.href : "#"}
-          className="text-xs text-fg-muted hover:text-fg"
-          onClick={(e) => { e.preventDefault(); location.reload(); }}
-        >
-          Recharger
-        </a>
+        <h1 className="text-xl font-semibold">Contacts</h1>
+        <span className="text-xs text-fg-muted font-mono">{rows.length} dans Twenty</span>
       </header>
 
-      {rows.length === 0 ? (
-        <Alert tone="info">
-          Aucun contact — vérifie la connexion Twenty dans les réglages.
-        </Alert>
+      {truncated ? (
+        <Alert tone="warning">Liste tronquée : Twenty contient plus de contacts que le plafond d&apos;affichage.</Alert>
       ) : null}
+      {rows.length === 0 ? <Alert tone="info">Aucun contact — vérifie la connexion Twenty dans les réglages.</Alert> : null}
 
-      <div className="flex items-center gap-3">
-        <select
-          className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as CompanyStatus | "ALL")}
-        >
-          <option value="ALL">Tous statuts</option>
-          <option value="PROSPECT">PROSPECT</option>
-          <option value="CLIENT">CLIENT</option>
-          <option value="PARTENAIRE">PARTENAIRE</option>
-        </select>
+      <div className="flex flex-wrap items-center gap-3">
         <Input
-          placeholder="Rechercher par nom…"
+          placeholder="Nom ou email…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="max-w-xs"
         />
-        <span className="text-xs text-fg-muted ml-auto">{visible.length} contacts</span>
+        <Select className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as CompanyStatus | "ALL")}>
+          <option value="ALL">Tous statuts</option>
+          <option value="PROSPECT">PROSPECT</option>
+          <option value="CLIENT">CLIENT</option>
+          <option value="PARTENAIRE">PARTENAIRE</option>
+        </Select>
+        <Select className="w-52" value={stateFilter} onChange={(e) => setStateFilter(e.target.value as StateFilter)}>
+          <option value="ALL">Tous états</option>
+          <option value="AUTO">Séquence auto</option>
+          <option value="MANUAL">Gestion manuelle</option>
+          <option value="QUEUED">Mail en file</option>
+          <option value="PAUSED">En pause</option>
+          <option value="BOUNCE">Bounce</option>
+        </Select>
+        <span className="text-xs text-fg-muted ml-auto font-mono">{visible.length} contacts</span>
       </div>
 
       <Card className="divide-y divide-border">
-        {visible.map((r) => (
-          <ContactRow key={r.id} row={r} onSave={saveGreeting} onRegenerate={regenerate} />
+        {visible.slice(0, shown).map((r) => (
+          <ContactRowView key={r.id} row={r} onMetaChanged={onMetaChanged} />
         ))}
       </Card>
+      {visible.length > shown ? (
+        <div className="flex justify-center">
+          <Button variant="ghost" onClick={() => setShown((s) => s + PAGE)}>
+            Afficher plus ({visible.length - shown} restants)
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function ContactRow({
+function sequenceState(row: ContactRow): string {
+  if (row.status !== "PROSPECT") return "hors séquence (statut)";
+  if (!row.isAutoHandled) return "hors séquence (manuel)";
+  if (row.followupCount >= 3) return "séquence terminée";
+  if (row.nextFollowupAt) {
+    const next = formatParis(new Date(row.nextFollowupAt), "dd/LL/yyyy");
+    return `step ${row.followupCount} prévu à partir du ${next}`;
+  }
+  return row.followupCount === 0 ? "premier contact à envoyer" : `step ${row.followupCount} à envoyer`;
+}
+
+function ContactRowView({
   row,
-  onSave,
-  onRegenerate,
+  onMetaChanged,
 }: {
-  row: Row;
-  onSave: (id: string, greeting: string) => Promise<void>;
-  onRegenerate: (id: string) => Promise<void>;
+  row: ContactRow;
+  onMetaChanged: (id: string, meta: CompanyMeta) => void;
 }) {
+  const { toast } = useFeedback();
   const [greeting, setGreeting] = React.useState<string>(row.meta?.greeting ?? "");
   const [busy, setBusy] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
+  const [timeline, setTimeline] = React.useState<TimelineEvent[] | null>(null);
   const dirty = greeting !== (row.meta?.greeting ?? "");
 
+  React.useEffect(() => setGreeting(row.meta?.greeting ?? ""), [row.meta?.greeting]);
+
+  async function greetingCall(method: "PUT" | "POST") {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/mailing/contacts/${encodeURIComponent(row.id)}/greeting`, {
+        method,
+        headers: method === "PUT" ? { "Content-Type": "application/json" } : undefined,
+        body: method === "PUT" ? JSON.stringify({ greeting: greeting.trim() }) : undefined,
+      });
+      const j = (await res.json().catch(() => ({}))) as { meta?: CompanyMeta; error?: string };
+      if (!res.ok || !j.meta) throw new Error(j.error ?? `HTTP ${res.status}`);
+      onMetaChanged(row.id, j.meta);
+      toast({ tone: "success", text: method === "PUT" ? "Salutation enregistrée" : "Salutation régénérée" });
+    } catch (e) {
+      toast({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleOpen() {
+    const next = !open;
+    setOpen(next);
+    if (next && timeline === null) {
+      const r = await fetch(`/api/mailing/contacts/${encodeURIComponent(row.id)}/timeline`);
+      const j = (await r.json().catch(() => ({}))) as { events?: TimelineEvent[] };
+      setTimeline(j.events ?? []);
+    }
+  }
+
+  const paused = row.meta?.paused ?? false;
+
   return (
-    <div className="p-4 flex items-start gap-4">
-      <div className="w-64 min-w-0">
-        <div className="text-sm font-medium truncate">{row.name}</div>
-        <div className="text-xs font-mono text-fg-muted truncate">
-          {row.contactEmail?.primaryEmail ?? <span className="italic">sans email</span>}
+    <div className="p-4 space-y-3">
+      <div className="flex items-start gap-4">
+        <button type="button" onClick={() => void toggleOpen()} className="mt-0.5 text-fg-muted hover:text-fg" aria-expanded={open} aria-label="Historique">
+          {open ? <ChevronDown size={16} strokeWidth={1.5} /> : <ChevronRight size={16} strokeWidth={1.5} />}
+        </button>
+        <div className="w-72 min-w-0 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm font-medium truncate">{row.name}</span>
+            {row.twentyUrl ? (
+              <a href={row.twentyUrl} target="_blank" rel="noreferrer" className="text-fg-muted hover:text-accent" title="Ouvrir dans Twenty">
+                <ExternalLink size={13} strokeWidth={1.5} />
+              </a>
+            ) : null}
+          </div>
+          <div className="text-xs font-mono text-fg-muted truncate">
+            {row.contactEmail?.primaryEmail ?? <span className="italic">sans email</span>}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {row.status ? <Badge tone="neutral">{row.status}</Badge> : null}
+            <Badge tone={row.isAutoHandled ? "accent" : "draft"}>{row.isAutoHandled ? "auto" : "manuel"}</Badge>
+            {row.queued ? <Badge tone="queued">en file · {row.queued}</Badge> : null}
+            {paused ? <Badge tone="failed">pause {row.meta?.pausedReason === "reply" ? "réponse" : "manuelle"}</Badge> : null}
+            {row.meta?.bounce ? <Badge tone="failed">{row.meta.bounce.kind} bounce</Badge> : null}
+          </div>
+          <div className="mt-1 text-[11px] text-fg-muted">{sequenceState(row)}</div>
         </div>
-        <div className="mt-1 flex items-center gap-1">
-          {row.status ? <Badge tone="neutral">{row.status}</Badge> : null}
-          <Badge tone={row.isAutoHandled ? "accent" : "draft"}>
-            {row.isAutoHandled ? "auto" : "manuel"}
-          </Badge>
-          {row.followupCount > 0 ? <Badge tone="scheduled">step {row.followupCount}</Badge> : null}
-          {row.meta?.paused ? <Badge tone="failed">paused</Badge> : null}
-          {row.meta?.bounce ? <Badge tone="failed">{row.meta.bounce.kind} bounce</Badge> : null}
+
+        <div className="flex-1 min-w-0">
+          <div className="flex gap-2">
+            <Input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Salutation (pas encore générée)" />
+            <Button size="sm" variant="primary" disabled={busy || !dirty || !greeting.trim()} onClick={() => void greetingCall("PUT")}>
+              Enregistrer
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void greetingCall("POST")} title="Régénérer via l'IA">
+              <RefreshCw size={14} strokeWidth={1.5} />
+            </Button>
+          </div>
+          <div className="text-[10px] font-mono text-fg-muted mt-1">
+            {row.meta?.greetingEditedByHuman ? "éditée à la main" : row.meta?.greeting ? "générée par l'IA" : "vide — générée au 1er enfilement"}
+          </div>
+        </div>
+
+        <div className="shrink-0">
+          <ContactActionButtons companyId={row.id} actions={paused ? ["resume"] : ["pause"]} />
         </div>
       </div>
-      <div className="flex-1 min-w-0">
-        <Input
-          value={greeting}
-          onChange={(e) => setGreeting(e.target.value)}
-          placeholder="Salutation (non générée)"
-        />
-        <div className="text-[10px] font-mono text-fg-muted mt-1">
-          {row.meta?.greetingEditedByHuman ? "édité à la main" : row.meta?.greeting ? "généré" : "vide"}
+
+      {open ? (
+        <div className="ml-8 rounded-md border border-border bg-bg p-3">
+          {timeline === null ? (
+            <p className="text-xs text-fg-muted">Chargement…</p>
+          ) : timeline.length === 0 ? (
+            <p className="text-xs text-fg-muted">Aucun envoi pour ce contact.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {timeline.map((ev, i) => (
+                <li key={i} className="flex gap-3 text-xs">
+                  <span className="font-mono text-fg-muted w-28 shrink-0">{formatParis(new Date(ev.at), "dd/LL/yy HH:mm")}</span>
+                  <span
+                    className={
+                      ev.kind === "sent"
+                        ? "text-published"
+                        : ev.kind === "failed" || ev.kind === "bounce"
+                          ? "text-failed"
+                          : ev.kind === "reply"
+                            ? "text-accent"
+                            : "text-fg"
+                    }
+                  >
+                    {ev.label}
+                  </span>
+                  {ev.detail ? <span className="text-fg-muted truncate">{ev.detail}</span> : null}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      </div>
-      <div className="flex flex-col gap-2">
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={busy || !dirty || !greeting.trim()}
-          onClick={async () => {
-            setBusy(true);
-            await onSave(row.id, greeting.trim());
-            setBusy(false);
-          }}
-        >
-          Enregistrer
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            await onRegenerate(row.id);
-            setBusy(false);
-          }}
-        >
-          Régénérer via IA
-        </Button>
-      </div>
+      ) : null}
     </div>
   );
 }

@@ -1,13 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Card, Tabs } from "@/modules/shared/ui/primitives";
-import type { MailQueueStatus } from "@/modules/mailing/domain/mail-queue";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Badge, Button, Card, Input, Tabs } from "@/modules/shared/ui/primitives";
+import { useFeedback } from "@/modules/shared/ui/feedback";
 import { formatParis } from "@/modules/shared/luxon";
+import type { MailQueueStatus } from "@/modules/mailing/domain/mail-queue";
 
 // Types sérialisés (les Date sont ISO en provenance du server component).
-interface SerializableEntry {
+export interface SerializableEntry {
   _id: string;
   companyId: string;
   kind: "sequence" | "campaign";
@@ -24,6 +27,7 @@ interface SerializableEntry {
   test: boolean;
   createdAt: string;
   sentAt: string | null;
+  updatedAt: string;
 }
 
 const STATUS_TABS: Array<{ value: MailQueueStatus; label: string }> = [
@@ -42,126 +46,209 @@ const STATUS_TONE: Record<MailQueueStatus, "queued" | "scheduled" | "published" 
   cancelled: "draft",
 };
 
-export function QueueClient({ entries }: { entries: SerializableEntry[] }) {
-  const [tab, setTab] = useState<MailQueueStatus>("pending");
-  const [busyId, setBusyId] = useState<string | null>(null);
+const PRIORITY_LABEL: Record<1 | 2 | 3, string> = { 1: "relance", 2: "1er contact", 3: "campagne" };
+
+interface Props {
+  entries: SerializableEntry[];
+  status: MailQueueStatus;
+  q: string;
+  counts: Record<MailQueueStatus, number>;
+  page: number;
+  pages: number;
+  total: number;
+}
+
+function href(status: MailQueueStatus, q: string, page = 1): string {
+  const p = new URLSearchParams({ status });
+  if (q) p.set("q", q);
+  if (page > 1) p.set("page", String(page));
+  return `/mailing/queue?${p.toString()}`;
+}
+
+export function QueueClient({ entries, status, q, counts, page, pages, total }: Props) {
   const router = useRouter();
+  const { confirm, toast } = useFeedback();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [search, setSearch] = useState(q);
+  const [open, setOpen] = useState<Set<string>>(new Set());
 
-  const counts = useMemo(() => {
-    const c: Record<MailQueueStatus, number> = {
-      pending: 0,
-      sending: 0,
-      sent: 0,
-      failed: 0,
-      cancelled: 0,
-    };
-    for (const e of entries) c[e.status] = (c[e.status] ?? 0) + 1;
-    return c;
-  }, [entries]);
+  function toggle(id: string) {
+    setOpen((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
-  const filtered = entries.filter((e) => e.status === tab);
-
-  async function cancel(id: string) {
-    if (!confirm("Annuler cette entrée ?")) return;
-    setBusyId(id);
+  async function post(url: string, busy: string, okText: string): Promise<void> {
+    setBusyId(busy);
     try {
-      const r = await fetch(`/api/mailing/queue/${id}/cancel`, { method: "POST" });
-      if (!r.ok) alert("Annulation impossible");
-      else router.refresh();
+      const r = await fetch(url, { method: "POST" });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; cancelled?: number };
+      if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      toast({ tone: "success", text: typeof j.cancelled === "number" ? `${okText} (${j.cancelled})` : okText });
+      router.refresh();
+    } catch (e) {
+      toast({ tone: "error", text: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusyId(null);
     }
   }
 
-  async function retry(id: string) {
-    setBusyId(id);
-    try {
-      const r = await fetch(`/api/mailing/queue/${id}/retry`, { method: "POST" });
-      if (!r.ok) alert("Ré-ouverture impossible");
-      else router.refresh();
-    } finally {
-      setBusyId(null);
+  async function cancel(e: SerializableEntry) {
+    const ok = await confirm({
+      title: "Annuler cet envoi ?",
+      message: `${e.snapshot.name} — « ${e.subject} ». Le step pourra être ré-enfilé plus tard.`,
+      confirmLabel: "Annuler l'envoi",
+      cancelLabel: "Garder",
+      danger: true,
+    });
+    if (ok) await post(`/api/mailing/queue/${e._id}/cancel`, e._id, "Envoi annulé");
+  }
+
+  async function cancelCompany(e: SerializableEntry) {
+    const ok = await confirm({
+      title: `Annuler tout ce qui attend pour ${e.snapshot.name} ?`,
+      message: "Toutes les entrées en attente de ce contact (séquence et campagnes) sont annulées.",
+      confirmLabel: "Tout annuler",
+      cancelLabel: "Garder",
+      danger: true,
+    });
+    if (ok) {
+      await post(`/api/mailing/queue/company/${encodeURIComponent(e.companyId)}/cancel`, `c:${e.companyId}`, "Entrées annulées");
     }
+  }
+
+  async function retry(e: SerializableEntry) {
+    if (e.lastError?.startsWith("interrupted")) {
+      const ok = await confirm({
+        title: "Réessayer un envoi interrompu ?",
+        message:
+          "Le worker s'est arrêté pendant cet envoi : le mail est peut-être déjà parti. Vérifie la boîte d'envoi et le dossier IMAP avant de le renvoyer.",
+        confirmLabel: "Renvoyer quand même",
+      });
+      if (!ok) return;
+    }
+    await post(`/api/mailing/queue/${e._id}/retry`, e._id, "Remis en file");
   }
 
   return (
     <div className="p-8 space-y-6 max-w-6xl">
-      <header>
-        <h1 className="text-xl font-semibold">File d&apos;envoi</h1>
-        <p className="text-sm text-fg-muted mt-1">
-          Sujet et corps sont figés à l&apos;enfilement : ce qui est affiché est ce qui partira.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">File d&apos;envoi</h1>
+          <p className="text-sm text-fg-muted mt-1">
+            Sujet et corps sont figés à l&apos;enfilement : ce qui est affiché est ce qui partira (la signature est ajoutée
+            à l&apos;envoi). L&apos;historique complet est dans le{" "}
+            <Link href="/mailing/log" className="text-accent hover:underline">journal</Link>.
+          </p>
+        </div>
+        <form
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            router.push(href(status, search.trim()));
+          }}
+        >
+          <Input value={search} onChange={(ev) => setSearch(ev.target.value)} placeholder="Nom, email, sujet…" className="w-64" />
+        </form>
       </header>
 
       <Tabs
-        value={tab}
-        onChange={setTab}
+        value={status}
+        onChange={(v) => router.push(href(v, q))}
         tabs={STATUS_TABS.map((t) => ({ value: t.value, label: t.label, count: counts[t.value] }))}
       />
 
-      {filtered.length === 0 ? (
+      {q ? (
+        <p className="text-xs text-fg-muted">
+          {total} résultat{total > 1 ? "s" : ""} pour « {q} » ·{" "}
+          <Link href={href(status, "")} className="text-accent hover:underline">effacer</Link>
+        </p>
+      ) : null}
+
+      {entries.length === 0 ? (
         <Card className="p-8 text-center text-fg-muted text-sm">Rien ici.</Card>
       ) : (
-        <div className="space-y-3">
-          {filtered.map((e) => (
-            <Card key={e._id} className="p-4 space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge>
-                  {e.test ? <Badge tone="accent">test</Badge> : null}
-                  <span className="text-xs font-mono text-fg-muted">p{e.priority}</span>
-                  <span className="text-xs font-mono text-fg-muted">
-                    {e.kind === "sequence" ? `step ${e.sequenceStep}` : "campaign"}
-                  </span>
-                  <span className="text-sm font-medium truncate">{e.snapshot.name}</span>
-                  <span className="text-xs font-mono text-fg-muted truncate">
-                    {e.snapshot.email}
-                  </span>
+        <div className="space-y-2">
+          {entries.map((e) => {
+            const expanded = open.has(e._id);
+            return (
+              <Card key={e._id} className="p-4 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => toggle(e._id)}
+                    className="flex items-center gap-2 min-w-0 text-left"
+                    aria-expanded={expanded}
+                  >
+                    {expanded ? (
+                      <ChevronDown size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
+                    ) : (
+                      <ChevronRight size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
+                    )}
+                    <Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge>
+                    {e.test ? <Badge tone="accent">test</Badge> : null}
+                    <span className="text-xs font-mono text-fg-muted shrink-0">
+                      {e.kind === "sequence" ? `step ${e.sequenceStep}` : PRIORITY_LABEL[e.priority]}
+                    </span>
+                    <span className="text-sm font-medium truncate">{e.snapshot.name}</span>
+                    <span className="text-xs font-mono text-fg-muted truncate">{e.snapshot.email}</span>
+                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {e.status === "pending" && !e.test ? (
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => void cancelCompany(e)} disabled={busyId !== null}>
+                          Tout annuler pour ce contact
+                        </Button>
+                        <Button size="sm" variant="danger" onClick={() => void cancel(e)} disabled={busyId !== null}>
+                          Annuler
+                        </Button>
+                      </>
+                    ) : null}
+                    {e.status === "failed" && !e.test ? (
+                      <Button size="sm" variant="primary" onClick={() => void retry(e)} disabled={busyId !== null}>
+                        Réessayer
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {e.status === "pending" ? (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => cancel(e._id)}
-                      disabled={busyId === e._id}
-                    >
-                      Annuler
-                    </Button>
-                  ) : null}
-                  {e.status === "failed" ? (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() => retry(e._id)}
-                      disabled={busyId === e._id}
-                    >
-                      Réessayer
-                    </Button>
-                  ) : null}
+                <div className="text-sm pl-6">{e.subject}</div>
+                {expanded ? (
+                  <pre className="ml-6 text-xs whitespace-pre-wrap font-mono text-fg-muted max-h-96 overflow-y-auto border border-border rounded p-2 bg-bg">
+                    {e.body}
+                  </pre>
+                ) : null}
+                {e.lastError ? <div className="pl-6 text-xs text-failed font-mono break-all">{e.lastError}</div> : null}
+                {e.cancelReason ? (
+                  <div className="pl-6 text-xs text-fg-muted font-mono">annulé : {e.cancelReason}</div>
+                ) : null}
+                <div className="pl-6 text-[11px] text-fg-muted font-mono">
+                  créé {formatParis(new Date(e.createdAt), "dd/LL/yyyy HH:mm")}
+                  {e.sentAt ? ` · envoyé ${formatParis(new Date(e.sentAt), "dd/LL/yyyy HH:mm")}` : ""}
+                  {e.attempts > 0 ? ` · ${e.attempts} tentative${e.attempts > 1 ? "s" : ""}` : ""}
                 </div>
-              </div>
-              <div className="text-sm font-medium">{e.subject}</div>
-              <pre className="text-xs whitespace-pre-wrap font-mono text-fg-muted max-h-32 overflow-y-auto border border-border rounded p-2 bg-surface">
-                {e.body.slice(0, 800)}
-                {e.body.length > 800 ? "…" : ""}
-              </pre>
-              {e.lastError ? (
-                <div className="text-xs text-failed font-mono">{e.lastError}</div>
-              ) : null}
-              {e.cancelReason ? (
-                <div className="text-xs text-fg-muted font-mono">annulé : {e.cancelReason}</div>
-              ) : null}
-              <div className="text-[11px] text-fg-muted font-mono">
-                créé {formatParis(new Date(e.createdAt), "dd/LL/yyyy HH:mm")}
-                {e.sentAt
-                  ? ` · envoyé ${formatParis(new Date(e.sentAt), "dd/LL/yyyy HH:mm")}`
-                  : ""}
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
+
+      {pages > 1 ? (
+        <nav className="flex items-center justify-between text-sm">
+          {page > 1 ? (
+            <Link href={href(status, q, page - 1)} className="text-accent hover:underline">← Précédent</Link>
+          ) : (
+            <span />
+          )}
+          <span className="font-mono text-xs text-fg-muted">page {page} / {pages}</span>
+          {page < pages ? (
+            <Link href={href(status, q, page + 1)} className="text-accent hover:underline">Suivant →</Link>
+          ) : (
+            <span />
+          )}
+        </nav>
+      ) : null}
     </div>
   );
 }

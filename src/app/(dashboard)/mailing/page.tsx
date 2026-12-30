@@ -1,77 +1,95 @@
-import { DateTime } from "luxon";
-import { Mail } from "lucide-react";
 import Link from "next/link";
+import { CheckCircle2, CircleAlert, CircleX, Clock, Mail } from "lucide-react";
 import { Alert, Badge, Card } from "@/modules/shared/ui/primitives";
-import { PARIS } from "@/modules/shared/luxon";
+import { formatParis } from "@/modules/shared/luxon";
 import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-repo";
-import { countPendingBreakdown } from "@/modules/mailing/repositories/mail-queue-repo";
+import { countPendingBreakdown, countQueueByStatus } from "@/modules/mailing/repositories/mail-queue-repo";
 import { countBreakdownOnParisDay } from "@/modules/mailing/repositories/mail-log-repo";
-import { listMeta } from "@/modules/mailing/repositories/company-meta-repo";
+import { countMeta } from "@/modules/mailing/repositories/company-meta-repo";
+import { getJobHealth, type JobHealthRow } from "@/modules/mailing/services/job-health";
+import { computeNextSlot } from "@/modules/mailing/domain/schedule";
+import { ControlToggles } from "@/modules/mailing/ui/control-toggles";
 
 export const dynamic = "force-dynamic";
 
 const DOW_LABELS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] as const;
 
 export default async function MailingDashboardPage() {
-  const settings = await getMailSettings();
   const now = new Date();
-  const [sentToday, pending, replies, hardBounces] = await Promise.all([
+  const [settings, sentToday, pending, replies, hardBounces, failed, sending, health] = await Promise.all([
+    getMailSettings(),
     countBreakdownOnParisDay(now),
     countPendingBreakdown(),
-    listMeta({ paused: true, pausedReason: "reply" }),
-    listMeta({ bounceKind: "hard" }),
+    countMeta({ paused: true, pausedReason: "reply" }),
+    countMeta({ bounceKind: "hard" }),
+    countQueueByStatus("failed"),
+    countQueueByStatus("sending"),
+    getJobHealth(now),
   ]);
 
-  const jours = settings.sendDays
-    .map((d) => `${DOW_LABELS[d.dayOfWeek - 1] ?? "?"} ${d.time}`)
-    .join(" · ");
-
   const nextSlot = computeNextSlot(settings.sendDays, now);
+  const jours = settings.sendDays.map((d) => `${DOW_LABELS[d.dayOfWeek - 1] ?? "?"} ${d.time}`).join(" · ");
+  const missed = health.filter((h) => h.missedAt);
+
+  const todo: Array<{ href: string; tone: "warning" | "danger" | "info"; text: string }> = [];
+  if (replies > 0) todo.push({ href: "/mailing/inbox", tone: "warning", text: `${replies} réponse${replies > 1 ? "s" : ""} à traiter` });
+  if (failed > 0) todo.push({ href: "/mailing/queue?status=failed", tone: "danger", text: `${failed} envoi${failed > 1 ? "s" : ""} en échec` });
+  if (missed.length > 0) todo.push({ href: "#sante", tone: "danger", text: `${missed.length} job${missed.length > 1 ? "s" : ""} en retard` });
+  if (hardBounces > 0) todo.push({ href: "/mailing/inbox", tone: "info", text: `${hardBounces} hard bounce${hardBounces > 1 ? "s" : ""}` });
 
   return (
     <div className="p-8 space-y-6 max-w-5xl">
-      <header className="flex items-center gap-3">
-        <Mail size={22} strokeWidth={1.5} className="text-accent" />
-        <h1 className="text-xl font-semibold">Mailing — Prospection</h1>
-        {settings.dryRun ? <Badge tone="queued">dryRun</Badge> : null}
-        {settings.paused ? <Badge tone="failed">paused</Badge> : null}
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Mail size={22} strokeWidth={1.5} className="text-accent" />
+          <h1 className="text-xl font-semibold">Prospection</h1>
+          {settings.dryRun ? <Badge tone="queued">dryRun</Badge> : null}
+          {settings.paused ? <Badge tone="failed">en pause</Badge> : null}
+        </div>
+        <ControlToggles paused={settings.paused} dryRun={settings.dryRun} />
       </header>
 
       {settings.paused ? (
+        <Alert tone="danger">
+          Arrêt d&apos;urgence actif : aucun mail ne part tant que les envois ne sont pas repris. La file est conservée.
+        </Alert>
+      ) : settings.dryRun ? (
         <Alert tone="warning">
-          Arrêt d&apos;urgence : la boucle d&apos;envoi ne tourne pas tant que <code>paused</code> est <code>true</code>.
+          dryRun actif : les créneaux consomment la file et écrivent le journal, mais aucun mail ne part et Twenty n&apos;est pas
+          modifié.
         </Alert>
       ) : null}
 
-      {/* §11 CDC-02 — les alertes qui demandent une action humaine sont EN
-          TÊTE. Réponses = décision à prendre. Bounces récents = à surveiller. */}
-      {replies.length > 0 || hardBounces.length > 0 ? (
-        <Alert tone={replies.length > 0 ? "warning" : "info"}>
-          <div className="flex flex-wrap items-center gap-4">
-            {replies.length > 0 ? (
-              <Link href="/mailing/inbox" className="hover:underline">
-                💬 <b>{replies.length}</b> réponse{replies.length > 1 ? "s" : ""} à traiter
-              </Link>
-            ) : null}
-            {hardBounces.length > 0 ? (
-              <Link href="/mailing/inbox" className="hover:underline">
-                🚨 <b>{hardBounces.length}</b> hard bounce{hardBounces.length > 1 ? "s" : ""}
-              </Link>
-            ) : null}
-          </div>
-        </Alert>
-      ) : null}
+      {/* §11 CDC-02 — ce qui demande une action humaine passe en tête. */}
+      {todo.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {todo.map((t) => (
+            <Link key={t.text} href={t.href}>
+              <Alert tone={t.tone} className="hover:opacity-90 transition-opacity">
+                <b>{t.text}</b> →
+              </Alert>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <Alert tone="success">Rien à traiter.</Alert>
+      )}
 
-      {/* Bloc quota — la conséquence assumée du choix de priorité doit être
-          visible (§plan). */}
+      {/* Bloc quota — la conséquence du choix de priorité doit être visible. */}
       <Card className="p-5 space-y-4">
-        <div>
-          <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">
-            Quota du jour
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">Quota du jour</div>
+            <div className="font-mono text-2xl mt-1">
+              {sentToday.total}
+              <span className="text-fg-muted">/{settings.dailyCap}</span>
+            </div>
           </div>
-          <div className="font-mono text-2xl mt-1">
-            {sentToday.total}
-            <span className="text-fg-muted">/{settings.dailyCap}</span>
+          <div className="text-right">
+            <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">Prochain créneau</div>
+            <div className="font-mono text-sm mt-1">
+              {nextSlot ? nextSlot.setLocale("fr").toFormat("cccc dd LLL HH:mm") : "—"}
+            </div>
           </div>
         </div>
 
@@ -112,72 +130,72 @@ export default async function MailingDashboardPage() {
             </tbody>
           </table>
           <p className="text-xs text-fg-muted mt-3">
-            Les <b>relances</b> échappent au quota et sortent quoi qu&apos;il arrive. Les
-            <b> premiers contacts</b> et <b>campagnes</b> attendent qu&apos;un créneau ouvre.
+            Les <b>relances</b> sortent quoi qu&apos;il arrive (elles comptent dans le total). Les <b>premiers contacts</b>{" "}
+            et <b>campagnes</b> attendent qu&apos;il reste du quota.
           </p>
         </div>
 
-        <div className="border-t border-border pt-3 flex items-center justify-between">
-          <div className="text-sm text-fg-muted">
-            Prochain créneau :{" "}
+        <div className="border-t border-border pt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="text-fg-muted">
+            Créneaux <span className="font-mono text-fg">{jours}</span> · séquence{" "}
+            <span className="font-mono text-fg">+{settings.sequence.delays.join("j / +")}j</span> · jitter{" "}
             <span className="font-mono text-fg">
-              {nextSlot
-                ? nextSlot.setZone(PARIS).toFormat("EEE dd LLL HH:mm 'Paris'", { locale: "fr" })
-                : "—"}
+              {settings.jitter.minSeconds}–{settings.jitter.maxSeconds}s
             </span>
-          </div>
-          <Link href="/mailing/queue" className="text-accent text-sm hover:underline">
+            {sending > 0 ? (
+              <>
+                {" · "}
+                <Link href="/mailing/queue?status=sending" className="text-scheduled hover:underline">
+                  {sending} en cours d&apos;envoi
+                </Link>
+              </>
+            ) : null}
+          </span>
+          <Link href="/mailing/queue" className="text-accent hover:underline">
             Voir la file →
           </Link>
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-5">
-          <div className="text-xs font-mono uppercase tracking-wider text-fg-muted mb-2">
-            Créneaux
-          </div>
-          <div className="font-mono text-sm">{jours}</div>
-          <div className="text-xs text-fg-muted mt-2">Plafond : {settings.dailyCap}/jour</div>
-        </Card>
-        <Card className="p-5">
-          <div className="text-xs font-mono uppercase tracking-wider text-fg-muted mb-2">
-            Séquence
-          </div>
-          <div className="font-mono text-sm">+{settings.sequence.delays.join("j / +")}j</div>
-        </Card>
-        <Card className="p-5">
-          <div className="text-xs font-mono uppercase tracking-wider text-fg-muted mb-2">Jitter</div>
-          <div className="font-mono text-sm">
-            {settings.jitter.minSeconds}–{settings.jitter.maxSeconds}s
-          </div>
-        </Card>
-      </div>
+      <Card className="p-5 space-y-3" >
+        <div id="sante" className="text-xs font-mono uppercase tracking-wider text-fg-muted">
+          Santé du worker
+        </div>
+        <ul className="divide-y divide-border">
+          {health.map((h) => (
+            <HealthRow key={h.job} row={h} />
+          ))}
+        </ul>
+      </Card>
     </div>
   );
 }
 
-function computeNextSlot(
-  sendDays: { dayOfWeek: number; time: string }[],
-  now: Date,
-): DateTime | null {
-  const nowP = DateTime.fromJSDate(now).setZone(PARIS);
-  let best: DateTime | null = null;
-  for (let offset = 0; offset < 8; offset++) {
-    const day = nowP.plus({ days: offset });
-    for (const s of sendDays) {
-      if (s.dayOfWeek !== day.weekday) continue;
-      const [hStr, mStr] = s.time.split(":");
-      const candidate = day.set({
-        hour: Number(hStr),
-        minute: Number(mStr),
-        second: 0,
-        millisecond: 0,
-      });
-      if (candidate <= nowP) continue;
-      if (!best || candidate < best) best = candidate;
-    }
-    if (best) break;
-  }
-  return best;
+function HealthRow({ row }: { row: JobHealthRow }) {
+  const icon = row.missedAt ? (
+    <CircleAlert size={15} strokeWidth={1.5} className="text-failed" />
+  ) : row.lastOk === false ? (
+    <CircleX size={15} strokeWidth={1.5} className="text-failed" />
+  ) : row.lastRunAt ? (
+    <CheckCircle2 size={15} strokeWidth={1.5} className="text-published" />
+  ) : (
+    <Clock size={15} strokeWidth={1.5} className="text-fg-muted" />
+  );
+  return (
+    <li className="py-2 flex items-start gap-3 text-sm">
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <span className="w-48 shrink-0">{row.label}</span>
+      <span className="min-w-0 flex-1 text-fg-muted text-xs">
+        {row.missedAt ? (
+          <span className="text-failed">
+            n&apos;a pas tourné le {formatParis(row.missedAt, "dd/LL à HH:mm")} — worker arrêté ?{" "}
+          </span>
+        ) : null}
+        {row.lastSummary ?? (row.lastRunAt ? "" : "jamais exécuté depuis la mise à jour")}
+      </span>
+      <span className="font-mono text-xs text-fg-muted shrink-0">
+        {row.lastRunAt ? formatParis(row.lastRunAt, "dd/LL HH:mm") : "—"}
+      </span>
+    </li>
+  );
 }

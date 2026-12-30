@@ -4,8 +4,10 @@ import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-re
 import {
   getMeta,
   setBounce,
+  setLastReply,
   setPaused,
 } from "@/modules/mailing/repositories/company-meta-repo";
+import { extractReplySnippet } from "@/modules/mailing/domain/reply-snippet";
 import { cancelPendingForCompany } from "@/modules/mailing/repositories/mail-queue-repo";
 import {
   findAnyLogByMessageIds,
@@ -264,6 +266,12 @@ async function handleReply(msg: ImapMessage): Promise<boolean> {
 
   await setPaused(companyId, true, "reply");
   await cancelPendingForCompany(companyId, "reply");
+  await setLastReply(companyId, {
+    from: msg.from ?? "",
+    subject: msg.subject.slice(0, 300),
+    snippet: extractReplySnippet(msg),
+    at: msg.date ?? new Date(),
+  });
   await notify(
     "Posty",
     `💬 ${log.toEmail} a répondu — à traiter`,

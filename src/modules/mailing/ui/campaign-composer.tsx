@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, Checkbox, Field, Input, Textarea } from "@/
 import { EXCLUSION_LABELS, AUTO_HANDLED_OFF_LABEL } from "@/modules/mailing/services/campaigns-audience";
 import type { ExclusionReason } from "@/modules/mailing/domain/campaigns";
 import { formatParis } from "@/modules/shared/luxon";
+import { useFeedback } from "@/modules/shared/ui/feedback";
 
 // Composer d'une campagne : sujet, corps, blocs, cibles, aperçu, mise en file.
 //
@@ -77,6 +78,7 @@ export function CampaignComposer({
   blocks: Block[];
   settingsHint: CampaignSettingsHint;
 }) {
+  const { confirm } = useFeedback();
   const router = useRouter();
   const [name, setName] = React.useState(campaign.name);
   const [subject, setSubject] = React.useState(campaign.subject);
@@ -248,12 +250,12 @@ export function CampaignComposer({
       setError("Enregistre d'abord avant la mise en file.");
       return;
     }
-    if (
-      !confirm(
-        `Confirmer la mise en file ? ${selectedTargets.length} contact(s) sélectionné(s) — l'éligibilité sera revérifiée côté serveur.`,
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: "Mettre la campagne en file ?",
+      message: `${selectedTargets.length} contact(s) sélectionné(s). L'éligibilité sera revérifiée côté serveur ; la campagne ne sera plus modifiable.`,
+      confirmLabel: "Mettre en file",
+    });
+    if (!ok) return;
     setEnqueueing(true);
     setError(null);
     setEnqueueReport(null);

@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { setPaused } from "@/modules/mailing/repositories/company-meta-repo";
+import { resumeSequence } from "@/modules/mailing/services/contact-actions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// §8.2 — « Reprendre la séquence » : lève la pause 'reply'. Aucun autre effet
-// (pas de re-enqueue automatique ; le job d'éligibilité du lendemain fera le
-// travail si le contact est encore éligible).
+// §8.2 — « Reprendre la séquence » : lève la pause. Pas de ré-enfilement
+// immédiat : le job d'éligibilité du lendemain s'en charge.
 export async function POST(_req: Request, ctx: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await ctx.params;
-  await setPaused(companyId, false, null);
-  return NextResponse.json({ ok: true });
+  const r = await resumeSequence(companyId);
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  return NextResponse.json(r);
 }

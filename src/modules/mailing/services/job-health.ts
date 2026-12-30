@@ -9,6 +9,7 @@ import {
 } from "@/modules/mailing/repositories/mail-job-runs-repo";
 import {
   findMissedOccurrences,
+  MAIL_JOBS,
   MAIL_JOB_LABELS,
   type MailJob,
   type MissedOccurrence,
@@ -24,6 +25,34 @@ export async function trackJobRun(job: MailJob, at: Date, result: { ok: boolean;
   } catch (err) {
     logger.warn("mailing.job_runs.record_failed", { job, error: err instanceof Error ? err.message : String(err) });
   }
+}
+
+export interface JobHealthRow {
+  job: MailJob;
+  label: string;
+  lastRunAt: Date | null;
+  lastOk: boolean | null;
+  lastSummary: string | null;
+  /** Occurrence prévue dans les dernières 24 h sans run. */
+  missedAt: Date | null;
+}
+
+/** Vue dashboard : dernier passage de chaque job + retard éventuel. */
+export async function getJobHealth(now: Date = new Date()): Promise<JobHealthRow[]> {
+  const [settings, runs] = await Promise.all([getMailSettings(), listJobRuns()]);
+  const missed = findMissedOccurrences(now, settings.sendDays, runs);
+  return MAIL_JOBS.map((job) => {
+    const r = runs.get(job);
+    const lastMiss = missed.filter((m) => m.job === job).at(-1);
+    return {
+      job,
+      label: MAIL_JOB_LABELS[job],
+      lastRunAt: r?.lastRunAt ?? null,
+      lastOk: r?.lastOk ?? null,
+      lastSummary: r?.lastSummary ?? null,
+      missedAt: lastMiss?.scheduledAt ?? null,
+    };
+  });
 }
 
 /**

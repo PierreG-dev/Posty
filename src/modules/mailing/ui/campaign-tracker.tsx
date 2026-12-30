@@ -8,6 +8,7 @@ import type { CampaignStatus, CampaignStats } from "@/modules/mailing/domain/cam
 import { EXCLUSION_LABELS } from "@/modules/mailing/services/campaigns-audience";
 import type { ExclusionReason } from "@/modules/mailing/domain/campaigns";
 import { formatParis } from "@/modules/shared/luxon";
+import { useFeedback } from "@/modules/shared/ui/feedback";
 
 interface Props {
   campaign: {
@@ -53,6 +54,7 @@ const STATUS_LABEL: Record<CampaignStatus, string> = {
 };
 
 export function CampaignTracker({ campaign }: Props) {
+  const { confirm } = useFeedback();
   const router = useRouter();
   const [cancelling, setCancelling] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -60,8 +62,14 @@ export function CampaignTracker({ campaign }: Props) {
   const canCancel = campaign.status === "queued" || campaign.status === "sending";
 
   async function doCancel() {
-    if (!confirm("Annuler les envois restants ? Les mails déjà partis ne peuvent pas être rappelés."))
-      return;
+    const ok = await confirm({
+      title: "Annuler la campagne ?",
+      message: "Les envois restants sont annulés. Les mails déjà partis ne peuvent pas être rappelés.",
+      confirmLabel: "Annuler la campagne",
+      cancelLabel: "Garder",
+      danger: true,
+    });
+    if (!ok) return;
     setCancelling(true);
     setError(null);
     try {

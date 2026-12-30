@@ -53,3 +53,16 @@ describe("findMissedOccurrences — B12", () => {
     expect(jobs).toEqual(["backfill", "eligibility", "imap"]);
   });
 });
+
+describe("computeNextSlot", () => {
+  it("mardi 09:00 → mardi 10:30 ; mardi 11:00 → jeudi 14:00 ; aucun créneau → null", async () => {
+    const { computeNextSlot } = await import("@/modules/mailing/domain/schedule");
+    const days = [
+      { dayOfWeek: 2, time: "10:30" },
+      { dayOfWeek: 4, time: "14:00" },
+    ];
+    expect(computeNextSlot(days, paris("2026-07-14T09:00"))?.toISO()).toContain("2026-07-14T10:30");
+    expect(computeNextSlot(days, paris("2026-07-14T11:00"))?.toISO()).toContain("2026-07-16T14:00");
+    expect(computeNextSlot([], paris("2026-07-14T11:00"))).toBeNull();
+  });
+});

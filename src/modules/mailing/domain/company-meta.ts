@@ -17,6 +17,14 @@ export const bounceSchema = z.object({
 });
 export type Bounce = z.infer<typeof bounceSchema>;
 
+export const lastReplySchema = z.object({
+  from: z.string(),
+  subject: z.string(),
+  snippet: z.string(),
+  at: z.date(),
+});
+export type LastReply = z.infer<typeof lastReplySchema>;
+
 export const companyMetaInputSchema = z.object({
   companyId: z.string().min(1),
   greeting: z.string().nullable().default(null),
@@ -25,6 +33,7 @@ export const companyMetaInputSchema = z.object({
   pausedReason: z.enum(PAUSED_REASONS).nullable().default(null),
   pausedAt: z.date().nullable().default(null),
   bounce: bounceSchema.nullable().default(null),
+  lastReply: lastReplySchema.nullable().default(null),
 });
 export type CompanyMetaInput = z.infer<typeof companyMetaInputSchema>;
 

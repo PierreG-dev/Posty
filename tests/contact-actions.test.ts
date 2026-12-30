@@ -1,0 +1,90 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+process.env.SESSION_SECRET = "x".repeat(48);
+process.env.AUTH_PASSWORD_HASH = Buffer.from("stub", "utf8").toString("base64");
+process.env.MONGODB_URI = "mongodb://localhost:27017";
+process.env.TWENTY_API_URL = "https://crm.example.fr/rest";
+
+const calls: string[] = [];
+let metas: any[] = [];
+
+vi.mock("@/modules/mailing/repositories/company-meta-repo", () => ({
+  setPaused: vi.fn(async (id: string, paused: boolean, reason: string | null) => {
+    calls.push(`setPaused:${id}:${paused}:${reason}`);
+  }),
+  setBounce: vi.fn(async (id: string, b: unknown) => {
+    calls.push(`setBounce:${id}:${b === null ? "null" : "set"}`);
+  }),
+  listMeta: vi.fn(async (f: any) =>
+    metas.filter((m) => (f.bounceKind ? m.bounce?.kind === f.bounceKind : m.paused && m.pausedReason === f.pausedReason)),
+  ),
+}));
+vi.mock("@/modules/mailing/repositories/mail-queue-repo", () => ({
+  cancelPendingForCompany: vi.fn(async (id: string, reason: string) => {
+    calls.push(`cancel:${id}:${reason}`);
+    return 2;
+  }),
+}));
+
+function twenty(fail = false) {
+  return {
+    getCompany: vi.fn(async (id: string) => {
+      if (fail) throw new Error("down");
+      return { id, name: `Nom ${id}`, contactEmail: { primaryEmail: `${id}@x.fr` } };
+    }),
+    patchCompany: vi.fn(async (id: string, patch: any) => {
+      if (fail) throw new Error("Twenty 500");
+      calls.push(`patch:${id}:${JSON.stringify(patch)}`);
+    }),
+    listCompanies: vi.fn(),
+    ping: vi.fn(),
+  } as any;
+}
+
+beforeEach(() => {
+  calls.length = 0;
+  metas = [];
+  vi.clearAllMocks();
+});
+
+describe("contact-actions", () => {
+  it("reactivateBounced : PATCH isAutoHandled=true PUIS efface le bounce", async () => {
+    const { reactivateBounced } = await import("@/modules/mailing/services/contact-actions");
+    expect(await reactivateBounced("c1", { twenty: twenty() })).toEqual({ ok: true });
+    expect(calls).toEqual(['patch:c1:{"isAutoHandled":true}', "setBounce:c1:null"]);
+  });
+
+  it("reactivateBounced : Twenty en échec → 502, bounce conservé", async () => {
+    const { reactivateBounced } = await import("@/modules/mailing/services/contact-actions");
+    const r = await reactivateBounced("c1", { twenty: twenty(true) });
+    expect(r).toMatchObject({ ok: false, status: 502 });
+    expect(calls).toEqual([]);
+  });
+
+  it("promoteToClient sans Twenty → 503", async () => {
+    const { promoteToClient } = await import("@/modules/mailing/services/contact-actions");
+    expect(await promoteToClient("c1", { twenty: null })).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it("pauseManually : pause 'manual' + annule les entrées en attente", async () => {
+    const { pauseManually } = await import("@/modules/mailing/services/contact-actions");
+    const r = await pauseManually("c1");
+    expect(r).toMatchObject({ ok: true, cancelled: 2 });
+    expect(calls).toEqual(["setPaused:c1:true:manual", "cancel:c1:manual_pause"]);
+  });
+
+  it("twentyCompanyUrl : origine de TWENTY_API_URL + /object/company/<id>", async () => {
+    const { twentyCompanyUrl } = await import("@/modules/mailing/services/contact-actions");
+    expect(twentyCompanyUrl("abc")).toBe("https://crm.example.fr/object/company/abc");
+  });
+
+  it("loadInbox : enrichit nom/email, tolère un Twenty en panne", async () => {
+    metas = [{ companyId: "r1", paused: true, pausedReason: "reply", bounce: null, pausedAt: null }];
+    const { loadInbox } = await import("@/modules/mailing/services/contact-actions");
+    const ok = await loadInbox({ twenty: twenty() });
+    expect(ok.replies[0]).toMatchObject({ name: "Nom r1", email: "r1@x.fr" });
+    const ko = await loadInbox({ twenty: twenty(true) });
+    expect(ko.replies[0]).toMatchObject({ name: "r1", email: null });
+    expect(ko.twentyError).not.toBeNull();
+  });
+});

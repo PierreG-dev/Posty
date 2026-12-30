@@ -70,6 +70,29 @@ export async function createNodemailerClient(settings: MailSettings): Promise<Sm
 }
 
 /**
+ * Test de connexion (bouton « Tester SMTP ») : connexion + authentification
+ * (`transporter.verify()`), sans envoyer de mail. Throw sur échec.
+ */
+export async function verifySmtp(settings: MailSettings): Promise<void> {
+  if (!settings.smtp.host) throw new Error("SMTP host non configuré");
+  const mod = await import("nodemailer");
+  const transporter = mod.createTransport({
+    host: settings.smtp.host,
+    port: settings.smtp.port,
+    secure: settings.smtp.secure,
+    auth:
+      settings.smtp.user || settings.smtp.pass
+        ? { user: settings.smtp.user, pass: settings.smtp.pass }
+        : undefined,
+  });
+  try {
+    await transporter.verify();
+  } finally {
+    transporter.close();
+  }
+}
+
+/**
  * Client factice pour dryRun. Il n'ouvre aucune socket ; il retourne un
  * messageId « dry-{uuid} » qu'on retrouvera tel quel dans mail_log.
  */

@@ -43,6 +43,8 @@ Le module LinkedIn a été retiré au lot 13. Ses collections Mongo (`posts`, `t
 - Palette : `bg #0B0F14`, `surface #121820`, `accent #FFB020` (ambre = file en attente). Statuts : `draft #6E7681`, `queued #FFB020`, `scheduled #58A6FF`, `published #3FB950`, `failed #F85149`.
 - Typo : Geist Sans (UI) + JetBrains Mono (données, horodatages, identifiants). **La distinction sans/mono porte du sens.**
 - Icônes : lucide-react uniquement, stroke 1.5.
+- Feedback : `useFeedback()` (`shared/ui/feedback.tsx`) pour les confirmations et les toasts. **Jamais `alert()` ni `confirm()` natifs.**
+- Navigation : les entrées de la sidebar sont dans `mailing/ui/nav.tsx`, les compteurs sont calculés dans `app/(dashboard)/layout.tsx`.
 
 ## Fuseau horaire — règle dure
 
@@ -79,7 +81,7 @@ npm run hash-password -- <pwd>   # génère la ligne AUTH_PASSWORD_HASH=... pour
 src/
   app/
     login/                        page + form ; /api/auth/login, logout
-    (dashboard)/mailing/          dashboard, inbox, queue, sequence, campaigns, contacts, test, settings
+    (dashboard)/mailing/          dashboard, inbox, queue, log, sequence, campaigns, contacts, test, settings
     api/mailing/                  routes mailing (zod → services)
     api/settings/pushover/        config + test Pushover
   middleware.ts                   redirige vers /login si pas de session

@@ -20,7 +20,10 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
   return NextResponse.json({ meta });
 }
 
-/** Régénère la salutation via l'IA — écrase, sauf si `greetingEditedByHuman`. */
+/**
+ * Régénère la salutation via l'IA sur demande explicite : écrase aussi une
+ * édition manuelle (sinon le bouton ne faisait rien, silencieusement).
+ */
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const client = twentyFromEnv();
@@ -33,6 +36,6 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const company = await client.getCompany(id);
   if (!company) return NextResponse.json({ error: "Contact introuvable" }, { status: 404 });
   const greeting = await generateGreeting(company.name);
-  const meta = await setGeneratedGreeting(id, greeting);
+  const meta = await setGeneratedGreeting(id, greeting, { force: true });
   return NextResponse.json({ meta, greeting });
 }

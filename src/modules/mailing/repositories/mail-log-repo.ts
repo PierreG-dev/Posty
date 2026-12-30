@@ -42,6 +42,61 @@ export async function logSent(input: LogSentInput): Promise<MailLogEntry> {
   return toDomain(doc.toObject() as MailLogMongoDoc);
 }
 
+export interface ListLogsQuery {
+  companyId?: string;
+  kind?: "sequence" | "campaign";
+  step?: number;
+  campaignId?: string;
+  /** Recherche (insensible à la casse) dans l'email et le sujet. */
+  q?: string;
+  includeTests?: boolean;
+  includeDryRun?: boolean;
+  /** Uniquement les envois non archivés côté IMAP. */
+  notArchivedOnly?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ListLogsResult {
+  items: MailLogEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Journal paginé, du plus récent au plus ancien (page Journal). */
+export async function listLogs(query: ListLogsQuery = {}): Promise<ListLogsResult> {
+  await connectDb();
+  const filter: Record<string, unknown> = {};
+  if (query.companyId) filter.companyId = query.companyId;
+  if (query.kind) filter.kind = query.kind;
+  if (typeof query.step === "number") filter.sequenceStep = query.step;
+  if (query.campaignId) filter.campaignId = query.campaignId;
+  if (!query.includeTests) filter.test = { $ne: true };
+  if (!query.includeDryRun) filter.dryRun = false;
+  if (query.notArchivedOnly) filter.imapArchived = { $ne: true };
+  const q = query.q?.trim();
+  if (q) {
+    const re = new RegExp(escapeRegex(q), "i");
+    filter.$or = [{ toEmail: re }, { subject: re }];
+  }
+  const pageSize = Math.min(Math.max(query.pageSize ?? 50, 1), 200);
+  const page = Math.max(query.page ?? 1, 1);
+  const [docs, total] = await Promise.all([
+    MailLogModel.find(filter)
+      .sort({ sentAt: -1 })
+      .skip((page - 1) * pageSize)
+      .limit(pageSize)
+      .lean<MailLogMongoDoc[]>(),
+    MailLogModel.countDocuments(filter),
+  ]);
+  return { items: docs.map(toDomain), total, page, pageSize };
+}
+
 export async function findLogByQueueId(queueId: string): Promise<MailLogEntry | null> {
   await connectDb();
   const doc = await MailLogModel.findOne({ queueId }).lean<MailLogMongoDoc>();

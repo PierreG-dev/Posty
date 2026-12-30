@@ -1,8 +1,9 @@
 import { Alert } from "@/modules/shared/ui/primitives";
 import { listAllCompanies, twentyFromEnv, type TwentyCompany } from "@/modules/mailing/twenty";
 import { listMetaByIds } from "@/modules/mailing/repositories/company-meta-repo";
-import { ContactsList } from "@/modules/mailing/ui/contacts-list";
-import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
+import { listQueue } from "@/modules/mailing/repositories/mail-queue-repo";
+import { twentyCompanyUrl } from "@/modules/mailing/services/contact-actions";
+import { ContactsList, type ContactRow } from "@/modules/mailing/ui/contacts-list";
 
 export const dynamic = "force-dynamic";
 
@@ -18,23 +19,33 @@ export default async function ContactsPage() {
     );
   }
   let items: TwentyCompany[] = [];
-  let error: string | null = null;
+  let truncated = false;
   try {
     const r = await listAllCompanies(client);
     items = r.items;
+    truncated = r.truncated;
   } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
-  }
-
-  if (error) {
     return (
       <div className="p-8">
-        <Alert tone="danger">Erreur Twenty : {error}</Alert>
+        <Alert tone="danger">Erreur Twenty : {e instanceof Error ? e.message : String(e)}</Alert>
       </div>
     );
   }
 
-  const metas = await listMetaByIds(items.map((c) => c.id));
-  const rows = items.map((c) => ({ ...c, meta: (metas.get(c.id) ?? null) as CompanyMeta | null }));
-  return <ContactsList initial={rows} />;
+  const [metas, pending] = await Promise.all([
+    listMetaByIds(items.map((c) => c.id)),
+    listQueue({ status: ["pending", "sending"], test: false, limit: 500 }),
+  ]);
+  const queuedBy = new Map<string, string>();
+  for (const e of pending) {
+    if (!queuedBy.has(e.companyId)) queuedBy.set(e.companyId, e.kind === "sequence" ? `step ${e.sequenceStep}` : "campagne");
+  }
+
+  const rows: ContactRow[] = items.map((c) => ({
+    ...c,
+    meta: metas.get(c.id) ?? null,
+    queued: queuedBy.get(c.id) ?? null,
+    twentyUrl: twentyCompanyUrl(c.id),
+  }));
+  return <ContactsList initial={rows} truncated={truncated} />;
 }

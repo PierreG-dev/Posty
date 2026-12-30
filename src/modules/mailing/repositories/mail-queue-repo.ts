@@ -96,12 +96,15 @@ export interface ListQueueQuery {
   kind?: MailQueueKind;
   /** true = uniquement les tests ; false = sans les tests ; absent = tout. */
   test?: boolean;
+  /** Recherche (insensible à la casse) : nom, email, sujet. */
+  q?: string;
   limit?: number;
-  sort?: "priority" | "recent";
+  skip?: number;
+  /** priority = ordre d'envoi ; recent = création décroissante ; updated = dernière modif. */
+  sort?: "priority" | "recent" | "updated";
 }
 
-export async function listQueue(query: ListQueueQuery = {}): Promise<MailQueueEntry[]> {
-  await connectDb();
+function queueFilter(query: ListQueueQuery): Record<string, unknown> {
   const filter: Record<string, unknown> = {};
   if (query.status) {
     filter.status = Array.isArray(query.status) ? { $in: query.status } : query.status;
@@ -110,11 +113,44 @@ export async function listQueue(query: ListQueueQuery = {}): Promise<MailQueueEn
   if (query.kind) filter.kind = query.kind;
   if (query.test === true) filter.test = true;
   else if (query.test === false) filter.test = { $ne: true };
-  const docs = await MailQueueModel.find(filter)
-    .sort(query.sort === "recent" ? { createdAt: -1 } : { priority: 1, createdAt: 1 })
+  const q = query.q?.trim();
+  if (q) {
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [{ "snapshot.name": re }, { "snapshot.email": re }, { subject: re }];
+  }
+  return filter;
+}
+
+const QUEUE_SORTS = {
+  priority: { priority: 1, createdAt: 1 },
+  recent: { createdAt: -1 },
+  updated: { updatedAt: -1 },
+} as const;
+
+export async function listQueue(query: ListQueueQuery = {}): Promise<MailQueueEntry[]> {
+  await connectDb();
+  const docs = await MailQueueModel.find(queueFilter(query))
+    .sort(QUEUE_SORTS[query.sort ?? "priority"])
+    .skip(Math.max(query.skip ?? 0, 0))
     .limit(Math.min(query.limit ?? 200, 500))
     .lean<MailQueueMongoDoc[]>();
   return docs.map(toDomain);
+}
+
+export async function countQueue(query: ListQueueQuery = {}): Promise<number> {
+  await connectDb();
+  return MailQueueModel.countDocuments(queueFilter(query));
+}
+
+/** Nombre d'entrées par statut (onglets de la file). */
+export async function countQueueGroupedByStatus(): Promise<Record<MailQueueStatus, number>> {
+  await connectDb();
+  const rows = await MailQueueModel.aggregate<{ _id: MailQueueStatus; count: number }>([
+    { $group: { _id: "$status", count: { $sum: 1 } } },
+  ]);
+  const out: Record<MailQueueStatus, number> = { pending: 0, sending: 0, sent: 0, failed: 0, cancelled: 0 };
+  for (const r of rows) if (r._id in out) out[r._id] = r.count;
+  return out;
 }
 
 /**
@@ -220,8 +256,10 @@ export async function failStaleSending(olderThan: Date): Promise<MailQueueEntry[
  */
 export async function retryFailed(id: string): Promise<boolean> {
   await connectDb();
+  // Une entrée de test n'est jamais réclamée par la boucle : la remettre en
+  // pending la laisserait bloquée. On renvoie un test depuis /mailing/test.
   const r = await MailQueueModel.updateOne(
-    { _id: id, status: "failed" },
+    { _id: id, status: "failed", test: { $ne: true } },
     { $set: { status: "pending", lastError: null } },
   );
   return r.modifiedCount > 0;
@@ -276,6 +314,12 @@ export async function getQueueEntry(id: string): Promise<MailQueueEntry | null> 
   await connectDb();
   const doc = await MailQueueModel.findById(id).lean<MailQueueMongoDoc>();
   return doc ? toDomain(doc) : null;
+}
+
+/** Compte les entrées réelles (tests exclus) dans un statut. */
+export async function countQueueByStatus(status: MailQueueStatus): Promise<number> {
+  await connectDb();
+  return MailQueueModel.countDocuments({ status, test: { $ne: true } });
 }
 
 export interface PendingBreakdown {

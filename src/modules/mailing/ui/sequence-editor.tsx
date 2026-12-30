@@ -6,6 +6,7 @@ import type { MailSettings } from "@/modules/mailing/domain/mail-settings";
 import type { MailTemplate, SequenceStep } from "@/modules/mailing/domain/mail-templates";
 import type { MailBlock } from "@/modules/mailing/domain/mail-blocks";
 import { renderTemplate, renderSubject, TemplateRenderError } from "@/modules/mailing/domain/render-template";
+import { useFeedback } from "@/modules/shared/ui/feedback";
 
 const DAYS_FR = ["", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 
@@ -316,6 +317,7 @@ function TemplateEditor({
 }
 
 function BlocksSection({ blocks, onChanged }: { blocks: MailBlock[]; onChanged: (b: MailBlock[]) => void }) {
+  const { confirm, toast } = useFeedback();
   const [name, setName] = React.useState("");
   const [content, setContent] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -350,8 +352,19 @@ function BlocksSection({ blocks, onChanged }: { blocks: MailBlock[]; onChanged: 
   }
 
   async function remove(id: string) {
-    if (!confirm("Supprimer ce bloc ?")) return;
-    await fetch(`/api/mailing/blocks/${id}`, { method: "DELETE" });
+    const ok = await confirm({
+      title: "Supprimer ce bloc ?",
+      message: "Les templates qui le référencent ne pourront plus être rendus tant qu'ils ne sont pas corrigés.",
+      confirmLabel: "Supprimer",
+      danger: true,
+    });
+    if (!ok) return;
+    const r = await fetch(`/api/mailing/blocks/${id}`, { method: "DELETE" });
+    if (!r.ok) {
+      toast({ tone: "error", text: `Suppression impossible (HTTP ${r.status})` });
+      return;
+    }
+    toast({ tone: "success", text: "Bloc supprimé" });
     await refresh();
   }
 

@@ -33,6 +33,7 @@ function meta(overrides: Partial<CompanyMeta> = {}): CompanyMeta {
     pausedReason: overrides.pausedReason ?? null,
     pausedAt: overrides.pausedAt ?? null,
     bounce: overrides.bounce ?? null,
+    lastReply: overrides.lastReply ?? null,
     updatedAt: overrides.updatedAt ?? new Date(),
   };
 }

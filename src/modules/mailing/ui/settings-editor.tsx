@@ -31,6 +31,7 @@ export function SettingsEditor({ initialSettings, twentyConfigured, pushover }: 
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
   const [ping, setPing] = React.useState<null | { ok: boolean; error?: string }>(null);
+  const [conn, setConn] = React.useState<Record<"smtp" | "imap", ConnState>>({ smtp: { busy: false }, imap: { busy: false } });
 
   async function save() {
     setBusy(true);
@@ -63,6 +64,15 @@ export function SettingsEditor({ initialSettings, twentyConfigured, pushover }: 
     } finally {
       setBusy(false);
     }
+  }
+
+  async function testConnection(kind: "smtp" | "imap") {
+    setConn((c) => ({ ...c, [kind]: { busy: true } }));
+    const r = await fetch(`/api/mailing/connection/${kind}`, { method: "POST" });
+    const j = (await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }))) as
+      | { ok: true; detail: string }
+      | { ok: false; error: string };
+    setConn((c) => ({ ...c, [kind]: { busy: false, result: j } }));
   }
 
   async function testTwenty() {
@@ -129,7 +139,7 @@ export function SettingsEditor({ initialSettings, twentyConfigured, pushover }: 
       </Card>
 
       <Card className="p-5 space-y-4">
-        <h2 className="font-medium">SMTP</h2>
+        <ConnHeader title="SMTP" state={conn.smtp} onTest={() => void testConnection("smtp")} />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Host">
             <Input value={s.smtp.host} placeholder={envPlaceholder(s.envHints.smtp.host)} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, host: e.target.value } })} />
@@ -162,7 +172,7 @@ export function SettingsEditor({ initialSettings, twentyConfigured, pushover }: 
       </Card>
 
       <Card className="p-5 space-y-4">
-        <h2 className="font-medium">IMAP</h2>
+        <ConnHeader title="IMAP" state={conn.imap} onTest={() => void testConnection("imap")} />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Host">
             <Input value={s.imap.host} placeholder={envPlaceholder(s.envHints.imap.host)} onChange={(e) => setS({ ...s, imap: { ...s.imap, host: e.target.value } })} />
@@ -234,6 +244,31 @@ export function SettingsEditor({ initialSettings, twentyConfigured, pushover }: 
       <div className="flex justify-end">
         <Button variant="primary" onClick={save} disabled={busy}>Enregistrer</Button>
       </div>
+    </div>
+  );
+}
+
+interface ConnState {
+  busy: boolean;
+  result?: { ok: true; detail: string } | { ok: false; error: string };
+}
+
+function ConnHeader({ title, state, onTest }: { title: string; state: ConnState; onTest: () => void }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-medium">{title}</h2>
+        <Button size="sm" onClick={onTest} disabled={state.busy} title="Teste la configuration enregistrée (enregistre d'abord tes modifications)">
+          {state.busy ? "Test…" : "Tester la connexion"}
+        </Button>
+      </div>
+      {state.result ? (
+        state.result.ok ? (
+          <Alert tone="success">{state.result.detail}</Alert>
+        ) : (
+          <Alert tone="danger">{title} : {state.result.error}</Alert>
+        )
+      ) : null}
     </div>
   );
 }

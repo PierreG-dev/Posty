@@ -1,0 +1,130 @@
+import { logger } from "@/modules/shared/logger";
+import { env } from "@/modules/shared/env";
+import { listMeta, setBounce, setPaused } from "@/modules/mailing/repositories/company-meta-repo";
+import { cancelPendingForCompany } from "@/modules/mailing/repositories/mail-queue-repo";
+import { twentyFromEnv } from "@/modules/mailing/twenty";
+import type { TwentyClient, TwentyCompany } from "@/modules/mailing/twenty/types";
+import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
+
+// Actions humaines sur un contact (boîte, contacts). Les routes valident et
+// délèguent ici.
+
+export type ActionResult = { ok: true } | { ok: false; status: number; error: string };
+
+function twentyOr503(deps: { twenty?: TwentyClient | null }): TwentyClient | ActionResult {
+  const t = deps.twenty === undefined ? twentyFromEnv() : deps.twenty;
+  return t ?? { ok: false, status: 503, error: "Twenty non configuré" };
+}
+
+function isClient(x: TwentyClient | ActionResult): x is TwentyClient {
+  return typeof (x as TwentyClient).getCompany === "function";
+}
+
+/**
+ * Lien vers la fiche Twenty. Suppose que l'app Twenty est servie sur la même
+ * origine que l'API (cas standard self-hosted : https://crm.domaine/rest).
+ */
+export function twentyCompanyUrl(companyId: string): string | null {
+  const base = env().TWENTY_API_URL;
+  if (!base) return null;
+  try {
+    return `${new URL(base).origin}/object/company/${encodeURIComponent(companyId)}`;
+  } catch {
+    return null;
+  }
+}
+
+/** §8.2 — « Passer en CLIENT » : PATCH status Twenty + lève la pause. */
+export async function promoteToClient(companyId: string, deps: { twenty?: TwentyClient | null } = {}): Promise<ActionResult> {
+  const twenty = twentyOr503(deps);
+  if (!isClient(twenty)) return twenty;
+  try {
+    await twenty.patchCompany(companyId, { status: "CLIENT" });
+  } catch (err) {
+    return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) };
+  }
+  await setPaused(companyId, false, null);
+  return { ok: true };
+}
+
+/** Lève une pause (réponse ou manuelle). Le job d'éligibilité ré-enfilera. */
+export async function resumeSequence(companyId: string): Promise<ActionResult> {
+  await setPaused(companyId, false, null);
+  return { ok: true };
+}
+
+/** Pause manuelle : sort le contact de la séquence et annule ce qui attend. */
+export async function pauseManually(companyId: string): Promise<ActionResult & { cancelled?: number }> {
+  await setPaused(companyId, true, "manual");
+  const cancelled = await cancelPendingForCompany(companyId, "manual_pause");
+  return { ok: true, cancelled };
+}
+
+/**
+ * Réhabilite un contact en hard bounce (adresse corrigée dans Twenty,
+ * faux positif…) : efface le bounce et remet `isAutoHandled=true`. Le
+ * contact redevient éligible à la séquence dès le prochain job.
+ */
+export async function reactivateBounced(companyId: string, deps: { twenty?: TwentyClient | null } = {}): Promise<ActionResult> {
+  const twenty = twentyOr503(deps);
+  if (!isClient(twenty)) return twenty;
+  try {
+    await twenty.patchCompany(companyId, { isAutoHandled: true });
+  } catch (err) {
+    return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) };
+  }
+  await setBounce(companyId, null);
+  logger.info("mailing.contact.bounce_reactivated", { companyId });
+  return { ok: true };
+}
+
+// ─── Données de la boîte ────────────────────────────────────────────────────
+
+export interface InboxRow {
+  meta: CompanyMeta;
+  name: string;
+  email: string | null;
+  twentyUrl: string | null;
+}
+
+export interface InboxData {
+  replies: InboxRow[];
+  manualPauses: InboxRow[];
+  hardBounces: InboxRow[];
+  twentyError: string | null;
+}
+
+/** Enrichit les métas avec nom/email Twenty (best-effort, en parallèle). */
+export async function loadInbox(deps: { twenty?: TwentyClient | null } = {}): Promise<InboxData> {
+  const [replies, manual, bounces] = await Promise.all([
+    listMeta({ paused: true, pausedReason: "reply" }),
+    listMeta({ paused: true, pausedReason: "manual" }),
+    listMeta({ bounceKind: "hard" }),
+  ]);
+  const twenty = deps.twenty === undefined ? twentyFromEnv() : deps.twenty;
+  const ids = [...new Set([...replies, ...manual, ...bounces].map((m) => m.companyId))];
+  const companies = new Map<string, TwentyCompany>();
+  let twentyError: string | null = twenty ? null : "Twenty non configuré : noms et emails indisponibles.";
+  if (twenty) {
+    const results = await Promise.allSettled(ids.map((id) => twenty.getCompany(id)));
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled" && r.value) companies.set(ids[i]!, r.value);
+      else if (r.status === "rejected") twentyError = "Certains contacts n'ont pas pu être chargés depuis Twenty.";
+    });
+  }
+  const row = (meta: CompanyMeta): InboxRow => {
+    const c = companies.get(meta.companyId);
+    return {
+      meta,
+      name: c?.name ?? meta.companyId,
+      email: c?.contactEmail?.primaryEmail ?? null,
+      twentyUrl: twentyCompanyUrl(meta.companyId),
+    };
+  };
+  return {
+    replies: replies.map(row),
+    manualPauses: manual.map(row),
+    hardBounces: bounces.slice(0, 50).map(row),
+    twentyError,
+  };
+}
