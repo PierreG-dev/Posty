@@ -19,6 +19,8 @@ const mailLogSchema = new Schema(
     sentAt: { type: Date, required: true, index: true },
     dryRun: { type: Boolean, required: true, default: false },
     imapArchived: { type: Boolean, default: false },
+    // Envoi de test (/mailing/test) — exclu du quota, des stats, du matching.
+    test: { type: Boolean, default: false },
   },
   { timestamps: false, collection: "mail_log" },
 );

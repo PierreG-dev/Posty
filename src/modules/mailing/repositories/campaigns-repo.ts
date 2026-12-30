@@ -140,10 +140,10 @@ export async function refreshCampaignStats(id: string): Promise<CampaignStats | 
 
   const [queueRows, logCount] = await Promise.all([
     MailQueueModel.aggregate<{ _id: string; count: number }>([
-      { $match: { kind: "campaign", campaignId: id } },
+      { $match: { kind: "campaign", campaignId: id, test: { $ne: true } } },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),
-    MailLogModel.countDocuments({ kind: "campaign", campaignId: id, dryRun: false }),
+    MailLogModel.countDocuments({ kind: "campaign", campaignId: id, dryRun: false, test: { $ne: true } }),
   ]);
 
   const byStatus: Record<string, number> = {};
@@ -188,11 +188,13 @@ export async function findCampaignRecipientIds(campaignId: string): Promise<Set<
       kind: "campaign",
       campaignId,
       dryRun: false,
+      test: { $ne: true },
     }),
     MailQueueModel.distinct("companyId", {
       kind: "campaign",
       campaignId,
       status: { $ne: "cancelled" },
+      test: { $ne: true },
     }),
   ]);
   return new Set<string>([...logs.map(String), ...queued.map(String)]);

@@ -52,6 +52,7 @@ export const mailQueueEntrySchema = z.object({
   lastError: z.string().nullable(),
   messageId: z.string().nullable(),
   cancelReason: z.string().nullable(),
+  test: z.boolean(),
   createdAt: z.date(),
   sentAt: z.date().nullable(),
   updatedAt: z.date(),

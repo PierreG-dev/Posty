@@ -206,7 +206,14 @@ async function runSendLoopInner(
   };
 }
 
-async function processEntry(
+/**
+ * Traite UNE entrée réclamée : envoi SMTP, mail_log, archivage IMAP, PATCH
+ * Twenty. Exportée pour le mail de test (/mailing/test), qui passe par ce
+ * même chemin. Pour une entrée `test` : pas de re-vérification pause/bounce
+ * (le destinataire n'est pas le contact), jamais de PATCH Twenty, log marqué
+ * `test`.
+ */
+export async function processEntry(
   entry: MailQueueEntry,
   settings: MailSettings,
   smtp: SmtpClient,
@@ -217,7 +224,7 @@ async function processEntry(
   // §6.2 — re-vérification tardive : le contact a peut-être été mis en
   // pause ou a bouncé entre l'enfilement et maintenant. Si oui, on annule
   // SANS consommer le quota (rien ne part côté SMTP).
-  const meta = await getMeta(entry.companyId);
+  const meta = entry.test ? null : await getMeta(entry.companyId);
   if (meta?.paused) {
     await markCancelled(entry._id, "paused_before_send");
     logger.info("mailing.send.cancelled_paused", { entryId: entry._id, companyId: entry.companyId });
@@ -274,6 +281,7 @@ async function processEntry(
     messageId,
     sentAt: startedAt,
     dryRun: settings.dryRun,
+    test: entry.test,
   });
   await markSent(entry._id, { messageId, sentAt: startedAt });
 
@@ -319,6 +327,7 @@ async function processEntry(
   // §6.2 — PATCH Twenty UNIQUEMENT pour les séquences, uniquement hors
   // dryRun. Les campagnes ne touchent pas aux champs de séquence.
   if (
+    !entry.test &&
     entry.kind === "sequence" &&
     entry.sequenceStep !== null &&
     !settings.dryRun &&

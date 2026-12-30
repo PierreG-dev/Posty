@@ -18,6 +18,7 @@ function toDomain(doc: MailLogMongoDoc): MailLogEntry {
     sentAt: doc.sentAt,
     dryRun: doc.dryRun,
     imapArchived: doc.imapArchived ?? false,
+    test: doc.test ?? false,
   };
 }
 
@@ -32,12 +33,19 @@ export interface LogSentInput {
   messageId: string;
   sentAt: Date;
   dryRun: boolean;
+  test?: boolean;
 }
 
 export async function logSent(input: LogSentInput): Promise<MailLogEntry> {
   await connectDb();
   const doc = await MailLogModel.create({ ...input, toEmail: input.toEmail.trim().toLowerCase() });
   return toDomain(doc.toObject() as MailLogMongoDoc);
+}
+
+export async function findLogByQueueId(queueId: string): Promise<MailLogEntry | null> {
+  await connectDb();
+  const doc = await MailLogModel.findOne({ queueId }).lean<MailLogMongoDoc>();
+  return doc ? toDomain(doc) : null;
 }
 
 /**
@@ -58,7 +66,7 @@ export async function markLogImapArchived(logId: string, archived: boolean): Pro
  */
 export async function findLastLogByEmail(email: string): Promise<MailLogEntry | null> {
   await connectDb();
-  const doc = await MailLogModel.findOne({ toEmail: email.trim().toLowerCase(), dryRun: false })
+  const doc = await MailLogModel.findOne({ toEmail: email.trim().toLowerCase(), dryRun: false, test: { $ne: true } })
     .sort({ sentAt: -1 })
     .lean<MailLogMongoDoc>();
   return doc ? toDomain(doc) : null;
@@ -70,7 +78,7 @@ export async function findLastLogByEmail(email: string): Promise<MailLogEntry | 
  */
 export async function findLogByMessageId(messageId: string): Promise<MailLogEntry | null> {
   await connectDb();
-  const doc = await MailLogModel.findOne({ messageId })
+  const doc = await MailLogModel.findOne({ messageId, test: { $ne: true } })
     .lean<MailLogMongoDoc>();
   return doc ? toDomain(doc) : null;
 }
@@ -95,7 +103,7 @@ export async function findAnyLogByMessageIds(messageIds: readonly string[]): Pro
   await connectDb();
   const variants = messageIdVariants(messageIds);
   if (variants.length === 0) return null;
-  const doc = await MailLogModel.findOne({ messageId: { $in: variants } })
+  const doc = await MailLogModel.findOne({ messageId: { $in: variants }, test: { $ne: true } })
     .lean<MailLogMongoDoc>();
   return doc ? toDomain(doc) : null;
 }
@@ -117,7 +125,7 @@ export async function findSentSequenceLogs(
   const out = new Map<string, SentStepRef>();
   if (companyIds.length === 0) return out;
   const docs = await MailLogModel.find(
-    { companyId: { $in: [...companyIds] }, kind: "sequence", dryRun: false },
+    { companyId: { $in: [...companyIds] }, kind: "sequence", dryRun: false, test: { $ne: true } },
     { companyId: 1, sequenceStep: 1, messageId: 1, sentAt: 1 },
   )
     .sort({ sentAt: 1 })
@@ -140,6 +148,7 @@ export async function countSentOnParisDay(at: Date): Promise<number> {
   const end = start.plus({ days: 1 });
   return MailLogModel.countDocuments({
     dryRun: false,
+    test: { $ne: true },
     sentAt: { $gte: start.toJSDate(), $lt: end.toJSDate() },
   });
 }
@@ -155,7 +164,7 @@ export async function countBreakdownOnParisDay(at: Date): Promise<DailyBreakdown
   const start = DateTime.fromJSDate(at).setZone(PARIS).startOf("day");
   const end = start.plus({ days: 1 });
   const rows = await MailLogModel.aggregate<{ _id: number | null; count: number }>([
-    { $match: { dryRun: false, sentAt: { $gte: start.toJSDate(), $lt: end.toJSDate() } } },
+    { $match: { dryRun: false, test: { $ne: true }, sentAt: { $gte: start.toJSDate(), $lt: end.toJSDate() } } },
     {
       $group: {
         _id: {

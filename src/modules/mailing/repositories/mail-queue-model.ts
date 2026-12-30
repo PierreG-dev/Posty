@@ -44,6 +44,11 @@ const mailQueueSchema = new Schema(
     // geste manuel) libère le step / la campagne pour un ré-enfilement futur.
     // Une entrée sent/failed/sending reste active → jamais de double envoi.
     active: { type: Boolean, default: true },
+    // Mail de test (/mailing/test) : passe par le vrai pipeline d'envoi mais
+    // n'est jamais réclamé par la boucle, ne compte ni dans le quota ni dans
+    // les stats, et est exclu du matching réponses/bounces. Toujours
+    // active=false → hors des index d'unicité.
+    test: { type: Boolean, default: false },
   },
   { timestamps: true, collection: "mail_queue" },
 );

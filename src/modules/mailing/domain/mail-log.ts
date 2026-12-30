@@ -18,5 +18,6 @@ export const mailLogEntrySchema = z.object({
   dryRun: z.boolean(),
   // imapArchived n'apparaît que lot 9 — champ prévu mais non exploité ici.
   imapArchived: z.boolean().default(false),
+  test: z.boolean().default(false),
 });
 export type MailLogEntry = z.infer<typeof mailLogEntrySchema>;

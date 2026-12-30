@@ -9,7 +9,9 @@ import {
 import { getOrCreateGreeting } from "@/modules/mailing/services/greeting";
 import { GREETING_FALLBACK } from "@/modules/mailing/services/greeting";
 import { renderSubject, renderTemplate } from "@/modules/mailing/domain/render-template";
-import type { SequenceStep } from "@/modules/mailing/domain/mail-templates";
+import type { MailTemplate, SequenceStep } from "@/modules/mailing/domain/mail-templates";
+import type { MailBlock } from "@/modules/mailing/domain/mail-blocks";
+import type { MailQueueThreading } from "@/modules/mailing/domain/mail-queue";
 import type { TwentyCompany } from "@/modules/mailing/twenty/types";
 import type { AnthropicClient } from "@/modules/shared/anthropic/client";
 
@@ -20,6 +22,37 @@ import type { AnthropicClient } from "@/modules/shared/anthropic/client";
 function priorityFromStep(step: SequenceStep): 1 | 2 {
   // §6.2 : relance (step 1|2) = 1, premier contact (step 0) = 2.
   return step === 0 ? 2 : 1;
+}
+
+export interface RenderedSequenceMail {
+  subject: string;
+  body: string;
+  threading: MailQueueThreading | null;
+  priority: 1 | 2;
+}
+
+/**
+ * Rendu d'un mail de séquence — PARTAGÉ entre l'enfilement réel et le mail
+ * de test (/mailing/test) : ce que le test montre est ce que la séquence
+ * enverrait. Throw sur erreur de rendu (placeholder inconnu…).
+ */
+export function renderSequenceMail(
+  company: Pick<TwentyCompany, "lastMessageId" | "messageReferences">,
+  step: SequenceStep,
+  greeting: string,
+  template: Pick<MailTemplate, "subject" | "body">,
+  blocks: readonly MailBlock[],
+): RenderedSequenceMail {
+  const vars = { greeting };
+  return {
+    subject: renderSubject(template.subject, vars),
+    body: renderTemplate(template.body, vars, blocks),
+    threading:
+      step === 0
+        ? null
+        : { inReplyTo: company.lastMessageId, references: company.messageReferences },
+    priority: priorityFromStep(step),
+  };
 }
 
 export interface EnqueueSequenceOpts {
@@ -62,33 +95,23 @@ export async function enqueueSequence(
   void settings; // les paramètres SMTP/from ne sont pas nécessaires ici.
 
   const greeting = await safeGreeting(company, opts);
-  const vars = { greeting };
 
-  let subject: string;
-  let body: string;
+  let rendered: RenderedSequenceMail;
   try {
-    subject = renderSubject(template.subject, vars);
-    body = renderTemplate(template.body, vars, blocks);
+    rendered = renderSequenceMail(company, step, greeting, template, blocks);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.error("mailing.enqueue.render_error", { companyId: company.id, step, error: msg });
     return { ok: false, reason: "render_error", message: msg };
   }
-
-  const threading =
-    step === 0
-      ? null
-      : {
-          inReplyTo: company.lastMessageId,
-          references: company.messageReferences,
-        };
+  const { subject, body, threading } = rendered;
 
   const res: EnqueueResult = await enqueue({
     companyId: company.id,
     kind: "sequence",
     sequenceStep: step,
     campaignId: null,
-    priority: priorityFromStep(step),
+    priority: rendered.priority,
     subject,
     body,
     snapshot: { name: company.name, email, greeting },

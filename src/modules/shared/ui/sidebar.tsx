@@ -12,6 +12,7 @@ import {
   Inbox,
   ListChecks,
   Megaphone,
+  FlaskConical,
 } from "lucide-react";
 
 const linkedinItems = [
@@ -30,6 +31,7 @@ const mailingItems = [
   { href: "/mailing/sequence", label: "Séquence", icon: FileText },
   { href: "/mailing/campaigns", label: "Campagnes", icon: Megaphone },
   { href: "/mailing/contacts", label: "Contacts", icon: Users },
+  { href: "/mailing/test", label: "Test d'envoi", icon: FlaskConical },
   { href: "/mailing/settings", label: "Réglages", icon: Settings },
 ];
 

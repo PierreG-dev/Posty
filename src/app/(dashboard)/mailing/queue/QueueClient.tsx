@@ -21,6 +21,7 @@ interface SerializableEntry {
   attempts: number;
   lastError: string | null;
   cancelReason: string | null;
+  test: boolean;
   createdAt: string;
   sentAt: string | null;
 }
@@ -107,6 +108,7 @@ export function QueueClient({ entries }: { entries: SerializableEntry[] }) {
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0">
                   <Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge>
+                  {e.test ? <Badge tone="accent">test</Badge> : null}
                   <span className="text-xs font-mono text-fg-muted">p{e.priority}</span>
                   <span className="text-xs font-mono text-fg-muted">
                     {e.kind === "sequence" ? `step ${e.sequenceStep}` : "campaign"}

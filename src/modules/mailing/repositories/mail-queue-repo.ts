@@ -32,6 +32,7 @@ function toDomain(doc: MailQueueMongoDoc): MailQueueEntry {
     lastError: doc.lastError ?? null,
     messageId: doc.messageId ?? null,
     cancelReason: doc.cancelReason ?? null,
+    test: doc.test ?? false,
     createdAt: doc.createdAt,
     sentAt: doc.sentAt ?? null,
     updatedAt: doc.updatedAt,
@@ -93,7 +94,10 @@ export interface ListQueueQuery {
   status?: MailQueueStatus | MailQueueStatus[];
   companyId?: string;
   kind?: MailQueueKind;
+  /** true = uniquement les tests ; false = sans les tests ; absent = tout. */
+  test?: boolean;
   limit?: number;
+  sort?: "priority" | "recent";
 }
 
 export async function listQueue(query: ListQueueQuery = {}): Promise<MailQueueEntry[]> {
@@ -104,8 +108,10 @@ export async function listQueue(query: ListQueueQuery = {}): Promise<MailQueueEn
   }
   if (query.companyId) filter.companyId = query.companyId;
   if (query.kind) filter.kind = query.kind;
+  if (query.test === true) filter.test = true;
+  else if (query.test === false) filter.test = { $ne: true };
   const docs = await MailQueueModel.find(filter)
-    .sort({ priority: 1, createdAt: 1 })
+    .sort(query.sort === "recent" ? { createdAt: -1 } : { priority: 1, createdAt: 1 })
     .limit(Math.min(query.limit ?? 200, 500))
     .lean<MailQueueMongoDoc[]>();
   return docs.map(toDomain);
@@ -128,7 +134,8 @@ export type ClaimBucket = "relance" | "capped";
  */
 export async function claimNextPending(bucket?: ClaimBucket): Promise<MailQueueEntry | null> {
   await connectDb();
-  const filter: Record<string, unknown> = { status: "pending" };
+  // Les tests ne sont jamais `pending` ; le filtre est une ceinture.
+  const filter: Record<string, unknown> = { status: "pending", test: { $ne: true } };
   if (bucket === "relance") {
     filter.kind = "sequence";
     filter.sequenceStep = { $in: [1, 2] };
@@ -237,6 +244,40 @@ export async function cancelPendingForCompany(
   return r.modifiedCount ?? 0;
 }
 
+export interface TestEntryInput {
+  companyId: string;
+  kind: MailQueueKind;
+  sequenceStep: number | null;
+  campaignId: string | null;
+  priority: MailQueuePriority;
+  subject: string;
+  body: string;
+  snapshot: MailQueueSnapshot;
+  threading: MailQueueThreading | null;
+}
+
+/**
+ * Entrée de test : créée directement en `sending` (jamais réclamable par la
+ * boucle), `active=false` (hors index d'unicité), `test=true`.
+ */
+export async function insertTestEntry(input: TestEntryInput): Promise<MailQueueEntry> {
+  await connectDb();
+  const doc = await MailQueueModel.create({
+    ...input,
+    status: "sending",
+    attempts: 0,
+    active: false,
+    test: true,
+  });
+  return toDomain(doc.toObject() as MailQueueMongoDoc);
+}
+
+export async function getQueueEntry(id: string): Promise<MailQueueEntry | null> {
+  await connectDb();
+  const doc = await MailQueueModel.findById(id).lean<MailQueueMongoDoc>();
+  return doc ? toDomain(doc) : null;
+}
+
 export interface PendingBreakdown {
   total: number;
   byPriority: { p1: number; p2: number; p3: number };
@@ -245,7 +286,7 @@ export interface PendingBreakdown {
 export async function countPendingBreakdown(): Promise<PendingBreakdown> {
   await connectDb();
   const rows = await MailQueueModel.aggregate<{ _id: number; count: number }>([
-    { $match: { status: "pending" } },
+    { $match: { status: "pending", test: { $ne: true } } },
     { $group: { _id: "$priority", count: { $sum: 1 } } },
   ]);
   const byPriority = { p1: 0, p2: 0, p3: 0 };
