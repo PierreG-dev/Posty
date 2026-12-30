@@ -12,6 +12,15 @@ process.env.MONGODB_DB = "posty_test";
 
 let metas: Map<string, any> = new Map();
 let enqueueCalls: Array<{ companyId: string; step: number }> = [];
+let sentSteps: Map<string, { messageId: string; sentAt: Date }> = new Map();
+
+vi.mock("@/modules/mailing/repositories/mail-log-repo", () => ({
+  findSentSequenceLogs: vi.fn(async () => sentSteps),
+}));
+
+vi.mock("@/modules/mailing/repositories/mail-settings-repo", () => ({
+  getMailSettings: vi.fn(async () => ({ sequence: { delays: [5, 9], clientRelanceDays: 60 } })),
+}));
 
 vi.mock("@/modules/mailing/repositories/company-meta-repo", () => ({
   listMetaByIds: vi.fn(async (ids: string[]) => {
@@ -34,7 +43,7 @@ function twentyMockWithCompanies(items: any[]) {
   return {
     listCompanies: async () => ({ items, nextCursor: null }),
     getCompany: async (id: string) => items.find((c) => c.id === id) ?? null,
-    patchCompany: async () => undefined,
+    patchCompany: vi.fn(async () => undefined),
     ping: async () => ({ ok: true as const }),
   } as any;
 }
@@ -59,6 +68,7 @@ function co(overrides: any = {}) {
 beforeEach(() => {
   metas = new Map();
   enqueueCalls = [];
+  sentSteps = new Map();
   vi.clearAllMocks();
 });
 
@@ -125,5 +135,40 @@ describe("eligibility — followupCount out of range", () => {
     const { runEligibilityTick } = await import("@/modules/mailing/services/eligibility-tick");
     await runEligibilityTick({ twenty });
     expect(enqueueCalls).toHaveLength(0);
+  });
+});
+
+describe("eligibility — B1 pagination Twenty", () => {
+  it("3 pages → les contacts des 3 pages sont tous scannés", async () => {
+    const pages = [
+      { items: [co({ id: "p1" })], nextCursor: "c1" },
+      { items: [co({ id: "p2" })], nextCursor: "c2" },
+      { items: [co({ id: "p3" })], nextCursor: null },
+    ];
+    const listCompanies = vi.fn(async (opts: any) => {
+      const idx = opts?.cursor === "c1" ? 1 : opts?.cursor === "c2" ? 2 : 0;
+      return pages[idx]!;
+    });
+    const twenty = { ...twentyMockWithCompanies([]), listCompanies };
+    const { runEligibilityTick } = await import("@/modules/mailing/services/eligibility-tick");
+    const r = await runEligibilityTick({ twenty });
+    expect(r.scanned).toBe(3);
+    expect(enqueueCalls.map((c) => c.companyId)).toEqual(["p1", "p2", "p3"]);
+  });
+});
+
+describe("eligibility — B5 réconciliation PATCH Twenty perdu", () => {
+  it("step déjà envoyé (mail_log) mais followupCount pas avancé → PATCH rejoué, pas d'enqueue", async () => {
+    const sentAt = new Date("2026-07-10T10:30:00Z");
+    sentSteps.set("cA:0", { messageId: "<m0@x>", sentAt });
+    const twenty = twentyMockWithCompanies([co({ id: "cA", followupCount: 0 })]);
+    const { runEligibilityTick } = await import("@/modules/mailing/services/eligibility-tick");
+    const r = await runEligibilityTick({ twenty });
+    expect(enqueueCalls).toHaveLength(0);
+    expect(r.reconciled).toBe(1);
+    expect(twenty.patchCompany).toHaveBeenCalledWith(
+      "cA",
+      expect.objectContaining({ followupCount: 1, lastMessageId: "<m0@x>", lastContactedAt: sentAt.toISOString() }),
+    );
   });
 });

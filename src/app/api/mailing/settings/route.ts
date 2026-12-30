@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
 import { mailSettingsInputSchema } from "@/modules/mailing/domain/mail-settings";
-import { getMailSettings, updateMailSettings } from "@/modules/mailing/repositories/mail-settings-repo";
+import {
+  getMailSettingsForUi,
+  updateMailSettings,
+} from "@/modules/mailing/repositories/mail-settings-repo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Les réponses ne contiennent jamais les mots de passe (B8). Au PUT, un
+// `pass` vide signifie « inchangé ».
 export async function GET() {
-  const settings = await getMailSettings();
+  const settings = await getMailSettingsForUi();
   return NextResponse.json({ settings });
 }
 
@@ -16,6 +21,7 @@ export async function PUT(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Payload invalide", issues: parsed.error.issues }, { status: 400 });
   }
-  const settings = await updateMailSettings(parsed.data);
+  await updateMailSettings(parsed.data);
+  const settings = await getMailSettingsForUi();
   return NextResponse.json({ settings });
 }

@@ -9,6 +9,7 @@ import { mailingEligibilityJob } from "./jobs/mailing-eligibility";
 import { mailingSendTickJob } from "./jobs/mailing-send";
 import { mailingBackfillGreetingsJob } from "./jobs/mailing-backfill-greetings";
 import { mailingImapInspectJob } from "./jobs/mailing-imap-inspect";
+import { checkMissedJobs } from "@/modules/mailing/services/job-health";
 
 const TICK_LOCK = "tick";
 const TICK_TTL_S = 55;
@@ -22,18 +23,27 @@ const MAIL_IMAP_LOCK = "mail:imap-inspect";
 const MAIL_IMAP_TTL_S = 15 * 60;
 
 async function tick(): Promise<void> {
+  const now = new Date();
   const result = await withLock(TICK_LOCK, TICK_TTL_S, async () => {
-    const now = new Date();
     logger.debug("worker.tick", { now: nowParis().toFormat("yyyy-LL-dd HH:mm:ss") });
     await publishTick(now);
-    // §6.2 CDC-02 — le mailing send-tick fait son propre filtrage horaire et
-    // son propre verrou. On le déclenche à chaque minute ; il est no-op hors
-    // fenêtre.
-    await mailingSendTickJob(now);
     return true;
   });
   if (result === null) {
     logger.debug("worker.tick.skipped", { reason: "lock held by another process" });
+  }
+  // §6.2 CDC-02 — le send-tick a son propre filtrage horaire et son propre
+  // verrou (`mail:send-tick`, 30 min). Hors du verrou `tick` (55 s) : une
+  // boucle d'envoi de plusieurs minutes ne doit pas le garder.
+  await mailingSendTickJob(now);
+}
+
+async function hourlyHealthCheck(): Promise<void> {
+  try {
+    const missed = await checkMissedJobs(new Date());
+    if (missed.length > 0) logger.warn("worker.health.missed", { count: missed.length });
+  } catch (err) {
+    logger.error("worker.health.error", { err: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -125,8 +135,13 @@ async function main(): Promise<void> {
     { timezone: "Europe/Paris" },
   );
 
+  // B12 — créneaux / jobs ratés : vérifié toutes les heures (à :15) et au
+  // boot (un redémarrage après une panne signale ce qui n'a pas tourné).
+  cron.schedule("15 * * * *", () => void hourlyHealthCheck(), { timezone: "Europe/Paris" });
+
   // Un tick immédiat au démarrage pour visibilité.
   await tick();
+  await hourlyHealthCheck();
 }
 
 main().catch((err) => {

@@ -97,10 +97,18 @@ async function inspectFolder(
   ownEmail: string,
   acc: InspectResult,
 ): Promise<void> {
-  const fetched = await imap.fetchNewMessages({ folder, sinceUid: 0 });
-  await reconcileFolder(folder, fetched.uidValidity);
-  const state = await getFolderState(folder);
-  const sinceUid = state?.lastUid ?? 0;
+  // B4 — fetch incrémental depuis le watermark. Avant, on téléchargeait
+  // toute la boîte (`1:*` avec source) pour filtrer ensuite.
+  const prev = await getFolderState(folder);
+  let fetched = await imap.fetchNewMessages({ folder, sinceUid: prev?.lastUid ?? 0 });
+  const state = await reconcileFolder(folder, fetched.uidValidity);
+  if (prev && prev.lastUid > 0 && state.lastUid === 0) {
+    // UIDVALIDITY a changé : les UID d'avant ne veulent plus rien dire,
+    // on relit tout le dossier.
+    logger.warn("mailing.imap.uidvalidity_reset", { folder });
+    fetched = await imap.fetchNewMessages({ folder, sinceUid: 0 });
+  }
+  const sinceUid = state.lastUid;
   const fresh = fetched.messages.filter((m) => m.uid > sinceUid);
   acc.scanned += fresh.length;
 
@@ -210,6 +218,22 @@ async function applyHardBounce(
 
 // ─── Réponses ───────────────────────────────────────────────────────────────
 
+/**
+ * B10 — absences, accusés automatiques, listes : ne doivent pas mettre la
+ * séquence en pause. RFC 3834 (Auto-Submitted) + en-têtes de fait courants.
+ */
+export function isAutomatedMessage(msg: ImapMessage): boolean {
+  const h = msg.headers;
+  const auto = (h["auto-submitted"] ?? "").toLowerCase();
+  if (auto && auto !== "no") return true;
+  if (h["x-autoreply"] || h["x-autorespond"] || h["x-auto-response-suppress"]?.toLowerCase().includes("all")) {
+    return true;
+  }
+  const precedence = (h["precedence"] ?? "").toLowerCase();
+  if (["auto_reply", "bulk", "junk", "list"].includes(precedence)) return true;
+  return false;
+}
+
 async function handleReply(msg: ImapMessage): Promise<boolean> {
   // §8.2 — un message est une réponse si :
   //  - son In-Reply-To OU une entrée de son References correspond à un
@@ -225,6 +249,11 @@ async function handleReply(msg: ImapMessage): Promise<boolean> {
     log = await findLastLogByEmail(msg.from);
   }
   if (!log) return false;
+
+  if (isAutomatedMessage(msg)) {
+    logger.info("mailing.imap.auto_reply_ignored", { companyId: log.companyId, from: msg.from, uid: msg.uid });
+    return false;
+  }
 
   const companyId = log.companyId;
   const meta = await getMeta(companyId);

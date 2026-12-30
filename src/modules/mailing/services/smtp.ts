@@ -11,7 +11,10 @@ export interface SendMailInput {
   from: string;
   to: string;
   subject: string;
-  text: string; // TEXTE BRUT — §10 : jamais de HTML.
+  text: string; // corps texte brut — toujours présent.
+  // Présent uniquement si une signature HTML est active : nodemailer émet
+  // alors un multipart/alternative (text + html). Cf. domain/signature.ts.
+  html?: string | null;
   bcc?: string | null;
   headers?: Record<string, string>;
   // Threading — §6.5. Les headers In-Reply-To / References sont
@@ -52,6 +55,7 @@ export async function createNodemailerClient(settings: MailSettings): Promise<Sm
         to: input.to,
         subject: input.subject,
         text: input.text,
+        ...(input.html ? { html: input.html } : {}),
         bcc: input.bcc ?? undefined,
         headers: input.headers,
       });
@@ -77,6 +81,7 @@ export function createDryRunClient(): SmtpClient {
         to: input.to,
         subject: input.subject.slice(0, 80),
         bytes: Buffer.byteLength(input.text, "utf8"),
+        htmlBytes: input.html ? Buffer.byteLength(input.html, "utf8") : 0,
       });
       return { messageId: id };
     },

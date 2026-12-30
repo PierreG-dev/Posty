@@ -3,6 +3,7 @@ import { getSharedAnthropicClient, type AnthropicClient } from "@/modules/shared
 import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-repo";
 import { getMeta, setGeneratedGreeting } from "@/modules/mailing/repositories/company-meta-repo";
 import { twentyFromEnv } from "@/modules/mailing/twenty";
+import { listAllCompanies } from "@/modules/mailing/twenty/list-all";
 import type { TwentyClient } from "@/modules/mailing/twenty";
 
 // CDC-02 §6.1 — la salutation est calculée UNE SEULE FOIS par contact,
@@ -99,8 +100,7 @@ export async function backfillGreetings(opts: BackfillOpts = {}): Promise<Backfi
     logger.warn("mailing.greeting.backfill.no-twenty");
     return { scanned: 0, filled: 0, skipped: 0, errors: 0 };
   }
-  const limit = opts.limit ?? 200;
-  const { items } = await twenty.listCompanies({ isAutoHandled: true, limit });
+  const { items } = await listAllCompanies(twenty, { isAutoHandled: true, max: opts.limit });
   let filled = 0;
   let skipped = 0;
   let errors = 0;

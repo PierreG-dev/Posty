@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { signatureCfgSchema } from "./signature";
 
 // CDC-02 §4.1 — singleton mail_settings. Éditable depuis /mailing/settings et
 // /mailing/sequence. Les credentials SMTP/IMAP/Twenty sont stockés en clair
@@ -77,6 +78,7 @@ export const mailSettingsInputSchema = z.object({
   imap: imapCfgSchema.default({}),
   twenty: twentyCfgSchema.default({}),
   greeting: greetingCfgSchema.default({}),
+  signature: signatureCfgSchema.default({}),
   bccLogs: z.string().email().nullable().default(null),
   paused: z.boolean().default(false),
   dryRun: z.boolean().default(true),

@@ -3,6 +3,7 @@ import { connectDb } from "@/modules/shared/db/mongoose";
 import {
   campaignInputSchema,
   EMPTY_STATS,
+  nextCampaignStatus,
   type Campaign,
   type CampaignInput,
   type CampaignStats,
@@ -156,6 +157,22 @@ export async function refreshCampaignStats(id: string): Promise<CampaignStats | 
     cancelled: byStatus.cancelled ?? 0,
   };
   await CampaignModel.updateOne({ _id: id }, { $set: { stats } });
+
+  // B7 — sans ça une campagne restait « en file » pour toujours.
+  const current = await CampaignModel.findById(id, { status: 1 }).lean<{ status: CampaignStatus }>();
+  if (current) {
+    const next = nextCampaignStatus(current.status, {
+      inflight: (byStatus.pending ?? 0) + (byStatus.sending ?? 0),
+      sent: logCount,
+    });
+    if (next !== current.status) {
+      // Filtre sur le statut lu : une annulation concurrente gagne.
+      await CampaignModel.updateOne(
+        { _id: id, status: current.status },
+        { $set: { status: next, ...(next === "done" ? { completedAt: new Date() } : {}) } },
+      );
+    }
+  }
   return stats;
 }
 
@@ -191,7 +208,7 @@ export async function cancelPendingForCampaign(campaignId: string): Promise<numb
   await connectDb();
   const r = await MailQueueModel.updateMany(
     { kind: "campaign", campaignId, status: "pending" },
-    { $set: { status: "cancelled", cancelReason: "campaign_cancelled" } },
+    { $set: { status: "cancelled", cancelReason: "campaign_cancelled", active: false } },
   );
   return r.modifiedCount ?? 0;
 }

@@ -39,23 +39,38 @@ const mailQueueSchema = new Schema(
     messageId: { type: String, default: null },
     cancelReason: { type: String, default: null },
     sentAt: { type: Date, default: null },
+    // false dès que l'entrée est `cancelled`. Les index d'unicité ne portent
+    // que sur les entrées actives : une annulation (réponse, pause, bounce,
+    // geste manuel) libère le step / la campagne pour un ré-enfilement futur.
+    // Une entrée sent/failed/sending reste active → jamais de double envoi.
+    active: { type: Boolean, default: true },
   },
   { timestamps: true, collection: "mail_queue" },
 );
 
 // §4.5 — anti-doublon séquence : un contact ne reçoit qu'une seule fois le
-// step N. Index unique PARTIEL (kind='sequence') pour ne pas gêner les
-// campagnes qui ont sequenceStep=null.
+// step N. Index unique PARTIEL (kind='sequence', active=true) : les campagnes
+// (sequenceStep=null) et les entrées annulées n'y participent pas.
+// Les noms sont explicites pour que scripts/migrate-queue-active.ts puisse
+// remplacer les anciens index (même clé, filtre différent).
 mailQueueSchema.index(
   { companyId: 1, kind: 1, sequenceStep: 1 },
-  { unique: true, partialFilterExpression: { kind: "sequence" } },
+  {
+    unique: true,
+    partialFilterExpression: { kind: "sequence", active: true },
+    name: "uniq_sequence_active",
+  },
 );
 
 // §4.5 — anti-doublon campagne : un contact ne reçoit qu'une seule fois la
-// campagne C. Partiel sur kind='campaign' pour la même raison.
+// campagne C. Même logique de filtre partiel.
 mailQueueSchema.index(
   { companyId: 1, campaignId: 1 },
-  { unique: true, partialFilterExpression: { kind: "campaign" } },
+  {
+    unique: true,
+    partialFilterExpression: { kind: "campaign", active: true },
+    name: "uniq_campaign_active",
+  },
 );
 
 // §6.2 — tri de la boucle d'envoi.

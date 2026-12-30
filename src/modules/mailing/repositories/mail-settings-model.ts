@@ -46,6 +46,15 @@ const greetingSchema = new Schema(
   { _id: false },
 );
 
+const signatureSchema = new Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    html: { type: String, default: "" },
+    text: { type: String, default: "" },
+  },
+  { _id: false },
+);
+
 const mailSettingsSchema = new Schema(
   {
     _id: { type: String, default: SINGLETON_ID },
@@ -63,6 +72,7 @@ const mailSettingsSchema = new Schema(
     imap: { type: imapSchema, default: () => ({}) },
     twenty: { type: twentyCfgSchema, default: () => ({}) },
     greeting: { type: greetingSchema, default: () => ({}) },
+    signature: { type: signatureSchema, default: () => ({}) },
     bccLogs: { type: String, default: null },
     paused: { type: Boolean, default: false },
     dryRun: { type: Boolean, default: true },

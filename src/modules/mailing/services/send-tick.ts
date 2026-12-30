@@ -7,6 +7,7 @@ import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-re
 import { getMeta } from "@/modules/mailing/repositories/company-meta-repo";
 import {
   claimNextPending,
+  failStaleSending,
   markCancelled,
   markFailed,
   markSent,
@@ -16,6 +17,7 @@ import {
   logSent,
   markLogImapArchived,
 } from "@/modules/mailing/repositories/mail-log-repo";
+import { refreshCampaignStats } from "@/modules/mailing/repositories/campaigns-repo";
 import { twentyFromEnv } from "@/modules/mailing/twenty";
 import type { TwentyClient } from "@/modules/mailing/twenty/types";
 import type { MailSettings } from "@/modules/mailing/domain/mail-settings";
@@ -24,6 +26,7 @@ import { createDryRunClient, createNodemailerClient, type SmtpClient } from "./s
 import { applyTwentyAfterSend } from "./twenty-patch-after-send";
 import { createImapflowClient, type ImapClient } from "./imap";
 import { buildMime } from "./mime-build";
+import { composeMessage } from "@/modules/mailing/domain/signature";
 
 // CDC-02 §6.2 — LA boucle d'envoi. Traitée comme le point le plus dangereux
 // du projet (§ prompt étape 8) :
@@ -44,11 +47,18 @@ const SEND_LOCK_TTL_S = 30 * 60; // large : la boucle peut durer avec le jitter.
 // seconde.
 const CRENAU_TOLERANCE_S = 30;
 
+// Au-delà, une entrée `sending` est considérée orpheline (crash du worker).
+// Bien supérieur au temps d'un envoi SMTP + archivage + PATCH.
+const STALE_SENDING_MS = 15 * 60 * 1000;
+
 export interface SendTickDeps {
   smtp?: SmtpClient; // si absent : nodemailer (ou dryRun si settings.dryRun)
   twenty?: TwentyClient | null; // si undefined : twentyFromEnv() ; si null : skippé
   imap?: ImapClient | null; // si undefined : imapflow si configuré ; si null : archivage skippé
   now?: Date;
+  // B12 — appelé dès l'entrée dans un créneau (y compris en pause globale),
+  // AVANT la boucle : un envoi long ne doit pas passer pour un créneau raté.
+  onWindowOpen?: () => Promise<void>;
 }
 
 export interface SendTickResult {
@@ -69,12 +79,13 @@ export async function runSendTick(deps: SendTickDeps = {}): Promise<SendTickResu
   const now = deps.now ?? new Date();
   const settings = await getMailSettings();
 
-  if (settings.paused) {
-    logger.info("mailing.send.paused_global");
-    return skipResult(now, false, "paused");
-  }
   if (!isInSendWindow(settings, now)) {
     return skipResult(now, false, "no_slot");
+  }
+  await deps.onWindowOpen?.();
+  if (settings.paused) {
+    logger.info("mailing.send.paused_global");
+    return skipResult(now, true, "paused");
   }
 
   const outcome = await withLock(SEND_LOCK, SEND_LOCK_TTL_S, async () => {
@@ -125,6 +136,8 @@ async function runSendLoopInner(
     }
   }
 
+  await reapStaleSending(now);
+
   let sent = 0;
   let cancelled = 0;
   let failed = 0;
@@ -155,6 +168,17 @@ async function runSendLoopInner(
     if (outcome === "sent") sent++;
     else if (outcome === "cancelled") cancelled++;
     else if (outcome === "failed") failed++;
+
+    if (claimed.kind === "campaign" && claimed.campaignId) {
+      // B7 — fait avancer queued → sending → done. Best-effort : une stat
+      // ratée ne doit pas arrêter la boucle d'envoi.
+      await refreshCampaignStats(claimed.campaignId).catch((err: unknown) =>
+        logger.warn("mailing.send.campaign_stats_failed", {
+          campaignId: claimed.campaignId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }
 
     // Jitter : entre deux envois réels (ou dryRun), on attend. Pas de jitter
     // après un cancel (rien n'est parti côté SMTP).
@@ -209,6 +233,9 @@ async function processEntry(
   if (entry.threading?.references) headers["References"] = entry.threading.references;
 
   const from = settings.smtp.from || settings.smtp.user || "posty@localhost";
+  // Signature ajoutée ICI (à l'envoi) : une modif de signature s'applique aux
+  // mails déjà en file. Sans signature active → texte brut seul.
+  const message = composeMessage(entry.body, settings.signature);
 
   let messageId: string;
   const startedAt = new Date();
@@ -217,7 +244,8 @@ async function processEntry(
       from,
       to: entry.snapshot.email,
       subject: entry.subject,
-      text: entry.body,
+      text: message.text,
+      html: message.html,
       bcc: settings.bccLogs ?? null,
       headers,
     });
@@ -258,7 +286,8 @@ async function processEntry(
         from,
         to: entry.snapshot.email,
         subject: entry.subject,
-        text: entry.body,
+        text: message.text,
+        html: message.html,
         messageId,
         bcc: settings.bccLogs ?? null,
         headers,
@@ -325,6 +354,18 @@ async function processEntry(
   }
 
   return "sent";
+}
+
+async function reapStaleSending(now: Date): Promise<void> {
+  const stale = await failStaleSending(new Date(now.getTime() - STALE_SENDING_MS));
+  if (stale.length === 0) return;
+  logger.error("mailing.send.stale_sending", { ids: stale.map((e) => e._id) });
+  await notify(
+    "Posty",
+    `⚠️ ${stale.length} envoi(s) interrompu(s) — à vérifier avant de réessayer`,
+    1,
+    `/mailing/queue?status=failed`,
+  );
 }
 
 function isInSendWindow(settings: MailSettings, now: Date): boolean {

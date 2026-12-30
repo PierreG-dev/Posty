@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Textarea } from "@/modules/shared/ui/primitives";
 import { EXCLUSION_LABELS, AUTO_HANDLED_OFF_LABEL } from "@/modules/mailing/services/campaigns-audience";
 import type { ExclusionReason } from "@/modules/mailing/domain/campaigns";
+import { formatParis } from "@/modules/shared/luxon";
 
 // Composer d'une campagne : sujet, corps, blocs, cibles, aperçu, mise en file.
 //
@@ -562,5 +563,5 @@ function estimateEnd(count: number, hint: CampaignSettingsHint): string | null {
   const weeks = Math.ceil(count / perWeek);
   const end = new Date();
   end.setDate(end.getDate() + weeks * 7);
-  return end.toLocaleDateString("fr-FR");
+  return formatParis(end, "dd/LL/yyyy");
 }

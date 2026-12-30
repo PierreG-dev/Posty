@@ -85,6 +85,11 @@ vi.mock("@/modules/mailing/repositories/mail-queue-repo", () => ({
   }),
   markFailed: vi.fn(),
   markCancelled: vi.fn(),
+  failStaleSending: vi.fn(async () => []),
+}));
+
+vi.mock("@/modules/mailing/repositories/campaigns-repo", () => ({
+  refreshCampaignStats: vi.fn(async () => null),
 }));
 
 vi.mock("@/modules/mailing/repositories/mail-log-repo", () => ({

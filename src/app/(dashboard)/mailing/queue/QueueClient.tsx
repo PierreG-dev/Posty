@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Tabs } from "@/modules/shared/ui/primitives";
 import type { MailQueueStatus } from "@/modules/mailing/domain/mail-queue";
+import { formatParis } from "@/modules/shared/luxon";
 
 // Types sérialisés (les Date sont ISO en provenance du server component).
 interface SerializableEntry {
@@ -150,9 +151,9 @@ export function QueueClient({ entries }: { entries: SerializableEntry[] }) {
                 <div className="text-xs text-fg-muted font-mono">annulé : {e.cancelReason}</div>
               ) : null}
               <div className="text-[11px] text-fg-muted font-mono">
-                créé {new Date(e.createdAt).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}
+                créé {formatParis(new Date(e.createdAt), "dd/LL/yyyy HH:mm")}
                 {e.sentAt
-                  ? ` · envoyé ${new Date(e.sentAt).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}`
+                  ? ` · envoyé ${formatParis(new Date(e.sentAt), "dd/LL/yyyy HH:mm")}`
                   : ""}
               </div>
             </Card>

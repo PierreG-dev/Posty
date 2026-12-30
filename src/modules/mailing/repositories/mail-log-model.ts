@@ -11,7 +11,9 @@ const mailLogSchema = new Schema(
     kind: { type: String, enum: ["sequence", "campaign"], required: true },
     sequenceStep: { type: Number, default: null },
     campaignId: { type: String, default: null },
-    toEmail: { type: String, required: true },
+    // Minuscules : le matching bounces / réponses (findLastLogByEmail) compare
+    // en minuscules.
+    toEmail: { type: String, required: true, lowercase: true, trim: true },
     subject: { type: String, required: true },
     messageId: { type: String, required: true },
     sentAt: { type: Date, required: true, index: true },

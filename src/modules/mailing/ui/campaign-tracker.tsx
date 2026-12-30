@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card } from "@/modules/shared/ui/primitives";
 import type { CampaignStatus, CampaignStats } from "@/modules/mailing/domain/campaigns";
 import { EXCLUSION_LABELS } from "@/modules/mailing/services/campaigns-audience";
 import type { ExclusionReason } from "@/modules/mailing/domain/campaigns";
+import { formatParis } from "@/modules/shared/luxon";
 
 interface Props {
   campaign: {
@@ -132,7 +133,7 @@ export function CampaignTracker({ campaign }: Props) {
         <Card className="p-5 space-y-2 text-sm">
           <h2 className="text-sm font-semibold">Rapport de mise en file</h2>
           <div className="text-xs text-fg-muted">
-            Le {new Date(campaign.enqueueReport.at).toLocaleString("fr-FR")} — sélection {campaign.enqueueReport.candidates}, présent en file {campaign.enqueueReport.enqueued + campaign.enqueueReport.duplicates}.
+            Le {formatParis(new Date(campaign.enqueueReport.at), "dd/LL/yyyy HH:mm")} — sélection {campaign.enqueueReport.candidates}, présent en file {campaign.enqueueReport.enqueued + campaign.enqueueReport.duplicates}.
           </div>
           <ul className="text-xs font-mono space-y-0.5 text-fg-muted">
             <li>· <span className="text-fg">{campaign.enqueueReport.enqueued}</span> nouvelle(s) entrée(s)</li>
@@ -202,14 +203,14 @@ export function CampaignTracker({ campaign }: Props) {
         <div>
           Mise en file :{" "}
           <span className="font-mono">
-            {campaign.queuedAt ? new Date(campaign.queuedAt).toLocaleString("fr-FR") : "—"}
+            {campaign.queuedAt ? formatParis(new Date(campaign.queuedAt), "dd/LL/yyyy HH:mm") : "—"}
           </span>
         </div>
         {campaign.completedAt ? (
           <div>
             Terminée :{" "}
             <span className="font-mono">
-              {new Date(campaign.completedAt).toLocaleString("fr-FR")}
+              {formatParis(new Date(campaign.completedAt), "dd/LL/yyyy HH:mm")}
             </span>
           </div>
         ) : null}

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { twentyFromEnv, type CompanyStatus, COMPANY_STATUSES, type TwentyCompany } from "@/modules/mailing/twenty";
+import { listAllCompanies, twentyFromEnv, type CompanyStatus, COMPANY_STATUSES } from "@/modules/mailing/twenty";
 import { listMetaByIds } from "@/modules/mailing/repositories/company-meta-repo";
 
 export const runtime = "nodejs";
@@ -27,24 +27,9 @@ export async function GET(req: Request) {
   const status = parseStatus(url.searchParams.get("status"));
   const isAutoParam = url.searchParams.get("isAutoHandled");
   const isAutoHandled = isAutoParam == null ? undefined : isAutoParam === "true";
-  const requested = Math.min(MAX_ITEMS, Number(url.searchParams.get("limit") ?? "50"));
+  const requested = Math.min(MAX_ITEMS, Number(url.searchParams.get("limit")) || 50);
 
-  // Twenty pagine côté serveur (~20-60/page) : on suit `nextCursor` jusqu'à
-  // atteindre `requested` ou épuisement. Sans ça l'UI ne voit qu'une page.
-  const items: TwentyCompany[] = [];
-  let cursor: string | null | undefined = undefined;
-  let truncated = false;
-  while (items.length < requested) {
-    const pageSize = Math.min(60, requested - items.length);
-    const res = await client.listCompanies({ status, isAutoHandled, limit: pageSize, cursor: cursor ?? undefined });
-    items.push(...res.items);
-    if (!res.nextCursor) break;
-    cursor = res.nextCursor;
-    if (items.length >= MAX_ITEMS) {
-      truncated = true;
-      break;
-    }
-  }
+  const { items, truncated } = await listAllCompanies(client, { status, isAutoHandled, max: requested });
 
   const metas = await listMetaByIds(items.map((c) => c.id));
 

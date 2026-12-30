@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createCampaign } from "@/modules/mailing/repositories/campaigns-repo";
+import { formatParis } from "@/modules/shared/luxon";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 // qui casse quand on veut prévisualiser ou enfiler (qui nécessitent un id).
 export default async function NewCampaignPage() {
   const created = await createCampaign({
-    name: `Campagne du ${new Date().toLocaleDateString("fr-FR")}`,
+    name: `Campagne du ${formatParis(new Date(), "dd/LL/yyyy")}`,
     subject: "Nouveau sujet",
     body: "À rédiger.",
     blockIds: [],

@@ -2,15 +2,28 @@
 
 import * as React from "react";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Textarea } from "@/modules/shared/ui/primitives";
-import type { MailSettings } from "@/modules/mailing/domain/mail-settings";
+import type { MailSettingsForUi, SecretSource } from "@/modules/mailing/repositories/mail-settings-repo";
+import { SignatureEditor } from "./signature-editor";
 
 interface Props {
-  initialSettings: MailSettings;
+  initialSettings: MailSettingsForUi;
   twentyConfigured: boolean;
 }
 
+// B8 — les mots de passe ne sont jamais renvoyés au navigateur. Champ vide =
+// « inchangé » côté serveur ; le placeholder dit d'où vient la valeur.
+function passPlaceholder(src: SecretSource): string {
+  if (src === "db") return "•••••••• enregistré — laisser vide pour conserver";
+  if (src === "env") return "défini dans .env — saisir pour surcharger";
+  return "non défini";
+}
+
+function envPlaceholder(v: string | number | undefined): string | undefined {
+  return v === undefined || v === "" ? undefined : `.env : ${v}`;
+}
+
 export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
-  const [s, setS] = React.useState<MailSettings>(initialSettings);
+  const [s, setS] = React.useState<MailSettingsForUi>(initialSettings);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
@@ -29,6 +42,7 @@ export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
           imap: s.imap,
           twenty: s.twenty,
           greeting: s.greeting,
+          signature: s.signature,
           bccLogs: s.bccLogs,
           paused: s.paused,
           dryRun: s.dryRun,
@@ -38,7 +52,7 @@ export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(j.error ?? `HTTP ${res.status}`);
       }
-      const j = (await res.json()) as { settings: MailSettings };
+      const j = (await res.json()) as { settings: MailSettingsForUi };
       setS(j.settings);
       setMsg("Enregistré");
     } catch (e) {
@@ -113,19 +127,19 @@ export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
         <h2 className="font-medium">SMTP</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Host">
-            <Input value={s.smtp.host} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, host: e.target.value } })} />
+            <Input value={s.smtp.host} placeholder={envPlaceholder(s.envHints.smtp.host)} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, host: e.target.value } })} />
           </Field>
           <Field label="Port">
             <Input type="number" value={s.smtp.port} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, port: Number(e.target.value) } })} />
           </Field>
           <Field label="Utilisateur">
-            <Input value={s.smtp.user} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, user: e.target.value } })} />
+            <Input value={s.smtp.user} placeholder={envPlaceholder(s.envHints.smtp.user)} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, user: e.target.value } })} />
           </Field>
           <Field label="Mot de passe">
-            <Input type="password" value={s.smtp.pass} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, pass: e.target.value } })} />
+            <Input type="password" autoComplete="new-password" value={s.smtp.pass} placeholder={passPlaceholder(s.secrets.smtpPass)} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, pass: e.target.value } })} />
           </Field>
           <Field label="From">
-            <Input value={s.smtp.from} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, from: e.target.value } })} />
+            <Input value={s.smtp.from} placeholder={envPlaceholder(s.envHints.smtp.from)} onChange={(e) => setS({ ...s, smtp: { ...s.smtp, from: e.target.value } })} />
           </Field>
           <Field label="BCC logs">
             <Input
@@ -146,16 +160,16 @@ export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
         <h2 className="font-medium">IMAP</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Host">
-            <Input value={s.imap.host} onChange={(e) => setS({ ...s, imap: { ...s.imap, host: e.target.value } })} />
+            <Input value={s.imap.host} placeholder={envPlaceholder(s.envHints.imap.host)} onChange={(e) => setS({ ...s, imap: { ...s.imap, host: e.target.value } })} />
           </Field>
           <Field label="Port">
             <Input type="number" value={s.imap.port} onChange={(e) => setS({ ...s, imap: { ...s.imap, port: Number(e.target.value) } })} />
           </Field>
           <Field label="Utilisateur">
-            <Input value={s.imap.user} onChange={(e) => setS({ ...s, imap: { ...s.imap, user: e.target.value } })} />
+            <Input value={s.imap.user} placeholder={envPlaceholder(s.envHints.imap.user)} onChange={(e) => setS({ ...s, imap: { ...s.imap, user: e.target.value } })} />
           </Field>
           <Field label="Mot de passe">
-            <Input type="password" value={s.imap.pass} onChange={(e) => setS({ ...s, imap: { ...s.imap, pass: e.target.value } })} />
+            <Input type="password" autoComplete="new-password" value={s.imap.pass} placeholder={passPlaceholder(s.secrets.imapPass)} onChange={(e) => setS({ ...s, imap: { ...s.imap, pass: e.target.value } })} />
           </Field>
           <Field label="Dossier d'archivage">
             <Input value={s.imap.archiveFolder} onChange={(e) => setS({ ...s, imap: { ...s.imap, archiveFolder: e.target.value } })} />
@@ -168,6 +182,12 @@ export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
           </Field>
         </div>
       </Card>
+
+      <SignatureEditor
+        value={s.signature}
+        onChange={(signature) => setS({ ...s, signature })}
+        defaultTestTo={s.smtp.from || s.envHints.smtp.from || ""}
+      />
 
       <Card className="p-5 space-y-4">
         <h2 className="font-medium">Génération de la salutation</h2>

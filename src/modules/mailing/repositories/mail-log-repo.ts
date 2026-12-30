@@ -36,7 +36,7 @@ export interface LogSentInput {
 
 export async function logSent(input: LogSentInput): Promise<MailLogEntry> {
   await connectDb();
-  const doc = await MailLogModel.create(input);
+  const doc = await MailLogModel.create({ ...input, toEmail: input.toEmail.trim().toLowerCase() });
   return toDomain(doc.toObject() as MailLogMongoDoc);
 }
 
@@ -58,7 +58,7 @@ export async function markLogImapArchived(logId: string, archived: boolean): Pro
  */
 export async function findLastLogByEmail(email: string): Promise<MailLogEntry | null> {
   await connectDb();
-  const doc = await MailLogModel.findOne({ toEmail: email.toLowerCase(), dryRun: false })
+  const doc = await MailLogModel.findOne({ toEmail: email.trim().toLowerCase(), dryRun: false })
     .sort({ sentAt: -1 })
     .lean<MailLogMongoDoc>();
   return doc ? toDomain(doc) : null;
@@ -75,12 +75,58 @@ export async function findLogByMessageId(messageId: string): Promise<MailLogEntr
   return doc ? toDomain(doc) : null;
 }
 
+/**
+ * Nodemailer renvoie le Message-ID AVEC chevrons (`<id@host>`) — c'est ce
+ * que stocke mail_log — alors que le parseur IMAP les retire. On cherche donc
+ * les deux formes.
+ */
+export function messageIdVariants(messageIds: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of messageIds) {
+    const bare = raw.trim().replace(/^<|>$/g, "");
+    if (!bare) continue;
+    out.add(bare);
+    out.add(`<${bare}>`);
+  }
+  return [...out];
+}
+
 export async function findAnyLogByMessageIds(messageIds: readonly string[]): Promise<MailLogEntry | null> {
   await connectDb();
-  if (messageIds.length === 0) return null;
-  const doc = await MailLogModel.findOne({ messageId: { $in: [...messageIds] } })
+  const variants = messageIdVariants(messageIds);
+  if (variants.length === 0) return null;
+  const doc = await MailLogModel.findOne({ messageId: { $in: variants } })
     .lean<MailLogMongoDoc>();
   return doc ? toDomain(doc) : null;
+}
+
+export interface SentStepRef {
+  messageId: string;
+  sentAt: Date;
+}
+
+/**
+ * Envois de séquence RÉELS (dryRun exclus) pour un lot de contacts, indexés
+ * par `${companyId}:${step}`. Sert à la réconciliation B5 : un step présent
+ * ici mais pas encore reflété dans Twenty = PATCH perdu.
+ */
+export async function findSentSequenceLogs(
+  companyIds: readonly string[],
+): Promise<Map<string, SentStepRef>> {
+  await connectDb();
+  const out = new Map<string, SentStepRef>();
+  if (companyIds.length === 0) return out;
+  const docs = await MailLogModel.find(
+    { companyId: { $in: [...companyIds] }, kind: "sequence", dryRun: false },
+    { companyId: 1, sequenceStep: 1, messageId: 1, sentAt: 1 },
+  )
+    .sort({ sentAt: 1 })
+    .lean<MailLogMongoDoc[]>();
+  for (const d of docs) {
+    if (d.sequenceStep == null) continue;
+    out.set(`${d.companyId}:${d.sequenceStep}`, { messageId: d.messageId, sentAt: d.sentAt });
+  }
+  return out;
 }
 
 /**

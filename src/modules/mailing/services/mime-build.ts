@@ -1,4 +1,8 @@
-// Construction d'un message RFC 5322 en texte brut, pour APPEND IMAP (§7.1).
+import { randomUUID } from "node:crypto";
+
+// Construction d'un message RFC 5322 pour APPEND IMAP (§7.1) : texte brut
+// seul, ou multipart/alternative (texte + HTML) quand une signature HTML est
+// active — même structure que ce que nodemailer a envoyé.
 // On n'appelle pas nodemailer ici : la trame est simple (headers + body en
 // texte brut, encodage utf-8), et un module de composition qui refléterait
 // exactement ce qui est passé à SMTP serait dupliquer les règles nodemailer.
@@ -9,6 +13,7 @@ export interface BuildMimeInput {
   to: string;
   subject: string;
   text: string;
+  html?: string | null;
   messageId: string;
   bcc?: string | null;
   headers?: Record<string, string>; // In-Reply-To, References
@@ -36,10 +41,35 @@ export function buildMime(input: BuildMimeInput): string {
     }
   }
   push("MIME-Version", "1.0");
-  push("Content-Type", 'text/plain; charset="utf-8"');
-  push("Content-Transfer-Encoding", "8bit");
 
-  return lines.join(CRLF) + CRLF + CRLF + normalizeBody(input.text) + CRLF;
+  if (!input.html) {
+    push("Content-Type", 'text/plain; charset="utf-8"');
+    push("Content-Transfer-Encoding", "8bit");
+    return lines.join(CRLF) + CRLF + CRLF + normalizeBody(input.text) + CRLF;
+  }
+
+  const boundary = `posty-alt-${randomUUID()}`;
+  push("Content-Type", `multipart/alternative; boundary="${boundary}"`);
+  const parts = [
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="utf-8"',
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    normalizeBody(input.text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset="utf-8"',
+    // base64 : une signature HTML peut dépasser 998 octets par ligne (limite
+    // RFC 5322), ce que 8bit n'autorise pas.
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrapBase64(Buffer.from(input.html, "utf8").toString("base64")),
+    `--${boundary}--`,
+  ];
+  return lines.join(CRLF) + CRLF + CRLF + parts.join(CRLF) + CRLF;
+}
+
+function wrapBase64(b64: string): string {
+  return b64.match(/.{1,76}/g)?.join(CRLF) ?? "";
 }
 
 function ensureAngle(id: string): string {

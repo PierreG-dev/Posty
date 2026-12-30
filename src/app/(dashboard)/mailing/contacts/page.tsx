@@ -1,5 +1,5 @@
 import { Alert } from "@/modules/shared/ui/primitives";
-import { twentyFromEnv, type TwentyCompany } from "@/modules/mailing/twenty";
+import { listAllCompanies, twentyFromEnv, type TwentyCompany } from "@/modules/mailing/twenty";
 import { listMetaByIds } from "@/modules/mailing/repositories/company-meta-repo";
 import { ContactsList } from "@/modules/mailing/ui/contacts-list";
 import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
@@ -20,7 +20,7 @@ export default async function ContactsPage() {
   let items: TwentyCompany[] = [];
   let error: string | null = null;
   try {
-    const r = await client.listCompanies({ limit: 100 });
+    const r = await listAllCompanies(client);
     items = r.items;
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);

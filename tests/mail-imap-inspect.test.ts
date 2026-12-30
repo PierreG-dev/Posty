@@ -360,3 +360,59 @@ describe("imap-inspect — watermark", () => {
     expect(watermark.get("INBOX")?.uidValidity).toBe(99);
   });
 });
+
+describe("imap-inspect — B4 fetch incrémental", () => {
+  it("fetch depuis le watermark (sinceUid = lastUid), pas depuis 0", async () => {
+    watermark.set("INBOX", { uidValidity: 7, lastUid: 500 });
+    const imap = mockImapClient({ INBOX: { uidValidity: 7, messages: [] } });
+    const { runImapInspect } = await import("@/modules/mailing/services/imap-inspect-tick");
+    await runImapInspect({ imap });
+    expect(imap.fetchNewMessages).toHaveBeenCalledWith({ folder: "INBOX", sinceUid: 500 });
+    expect(imap.fetchNewMessages).not.toHaveBeenCalledWith({ folder: "INBOX", sinceUid: 0 });
+  });
+
+  it("UIDVALIDITY change → second fetch depuis 0", async () => {
+    watermark.set("INBOX", { uidValidity: 7, lastUid: 500 });
+    const imap = mockImapClient({ INBOX: { uidValidity: 8, messages: [] } });
+    const { runImapInspect } = await import("@/modules/mailing/services/imap-inspect-tick");
+    await runImapInspect({ imap });
+    expect(imap.fetchNewMessages).toHaveBeenCalledWith({ folder: "INBOX", sinceUid: 0 });
+  });
+});
+
+describe("imap-inspect — B10 réponses automatiques", () => {
+  it("Auto-Submitted: auto-replied d'un contact connu → ignoré, pas de pause", async () => {
+    logsByEmail.set("prospect@acme.io", {
+      companyId: "c-acme",
+      toEmail: "prospect@acme.io",
+      sentAt: new Date(),
+      _id: "l7",
+    });
+    const imap = mockImapClient({
+      INBOX: {
+        uidValidity: 1,
+        messages: [
+          mkMessage({
+            uid: 9,
+            from: "prospect@acme.io",
+            headers: { "auto-submitted": "auto-replied" },
+            subject: "Absent du bureau",
+          }),
+        ],
+      },
+    });
+    const { runImapInspect } = await import("@/modules/mailing/services/imap-inspect-tick");
+    const r = await runImapInspect({ imap });
+    expect(r.replies).toBe(0);
+    expect(metas.get("c-acme")?.paused).toBeFalsy();
+    expect(cancelledForCompany).toHaveLength(0);
+  });
+
+  it("isAutomatedMessage : Auto-Submitted: no → réponse humaine", async () => {
+    const { isAutomatedMessage } = await import("@/modules/mailing/services/imap-inspect-tick");
+    expect(isAutomatedMessage(mkMessage({ uid: 1, headers: { "auto-submitted": "no" } }))).toBe(false);
+    expect(isAutomatedMessage(mkMessage({ uid: 1, headers: { precedence: "bulk" } }))).toBe(true);
+    expect(isAutomatedMessage(mkMessage({ uid: 1, headers: { "x-autoreply": "yes" } }))).toBe(true);
+  });
+});
+

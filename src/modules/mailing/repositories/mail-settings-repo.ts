@@ -50,6 +50,12 @@ function toDomain(doc: MailSettingsDoc): MailSettings {
       maxTokens: doc.greeting.maxTokens,
       systemPrompt: doc.greeting.systemPrompt,
     },
+    // Les singletons antérieurs à la signature n'ont pas le sous-doc.
+    signature: {
+      enabled: doc.signature?.enabled ?? false,
+      html: doc.signature?.html ?? "",
+      text: doc.signature?.text ?? "",
+    },
     bccLogs: doc.bccLogs ?? null,
     paused: doc.paused,
     dryRun: doc.dryRun,
@@ -105,11 +111,66 @@ export async function updateMailSettings(patch: Partial<MailSettingsInput>): Pro
   if (!parsed.success) {
     throw new Error(`MailSettings invalide : ${parsed.error.issues.map((i) => i.message).join(", ")}`);
   }
+  // B8 — l'UI ne reçoit jamais les mots de passe : un `pass` vide signifie
+  // « inchangé ». On reprend la valeur en base avant d'écraser le sous-doc.
+  const data = { ...parsed.data };
+  if (data.smtp || data.imap) {
+    const current = await MailSettingsModel.findById(MAIL_SETTINGS_ID).lean<MailSettingsDoc>();
+    if (data.smtp && !data.smtp.pass) data.smtp = { ...data.smtp, pass: current?.smtp?.pass ?? "" };
+    if (data.imap && !data.imap.pass) data.imap = { ...data.imap, pass: current?.imap?.pass ?? "" };
+  }
   const doc = await MailSettingsModel.findByIdAndUpdate(
     MAIL_SETTINGS_ID,
-    { $set: parsed.data },
+    { $set: data },
     { new: true, upsert: true },
   ).lean<MailSettingsDoc>();
   if (!doc) throw new Error("MailSettings introuvable après upsert");
   return toDomain(doc);
+}
+
+export type SecretSource = "db" | "env" | "none";
+
+/**
+ * Vue des réglages destinée au navigateur (B8) :
+ *  - valeurs Mongo BRUTES (sans repli .env) : sinon l'éditeur renvoyait les
+ *    valeurs .env au PUT et les persistait en base ;
+ *  - mots de passe vidés, remplacés par leur provenance ;
+ *  - `envHints` : valeurs .env non secrètes à afficher en placeholder.
+ */
+export interface MailSettingsForUi extends MailSettings {
+  secrets: { smtpPass: SecretSource; imapPass: SecretSource };
+  envHints: {
+    smtp: { host?: string; port?: number; user?: string; from?: string };
+    imap: { host?: string; port?: number; user?: string };
+  };
+}
+
+export async function getMailSettingsForUi(): Promise<MailSettingsForUi> {
+  await connectDb();
+  const existing = await MailSettingsModel.findById(MAIL_SETTINGS_ID).lean<MailSettingsDoc>();
+  const raw = existing
+    ? toDomain(existing)
+    : toDomain((await MailSettingsModel.create({ _id: MAIL_SETTINGS_ID })).toObject() as MailSettingsDoc);
+  const e = env();
+  const source = (db: string, fromEnv: string | undefined): SecretSource =>
+    db ? "db" : fromEnv ? "env" : "none";
+  return toUiView(raw, {
+    secrets: { smtpPass: source(raw.smtp.pass, e.SMTP_PASS), imapPass: source(raw.imap.pass, e.IMAP_PASS) },
+    envHints: {
+      smtp: { host: e.SMTP_HOST, port: e.SMTP_PORT, user: e.SMTP_USER, from: e.SMTP_FROM },
+      imap: { host: e.IMAP_HOST, port: e.IMAP_PORT, user: e.IMAP_USER },
+    },
+  });
+}
+
+/** Retire les mots de passe d'un MailSettings (pages qui n'en ont pas besoin). */
+export function redactSecrets(s: MailSettings): MailSettings {
+  return { ...s, smtp: { ...s.smtp, pass: "" }, imap: { ...s.imap, pass: "" } };
+}
+
+function toUiView(
+  raw: MailSettings,
+  extra: Pick<MailSettingsForUi, "secrets" | "envHints">,
+): MailSettingsForUi {
+  return { ...redactSecrets(raw), ...extra };
 }

@@ -105,7 +105,20 @@ vi.mock("@/modules/mailing/repositories/mail-queue-repo", () => ({
       e.status = "cancelled";
       e.cancelReason = reason;
     }
+    return !!e;
   }),
+  failStaleSending: vi.fn(async (olderThan: Date) => {
+    const stale = queue.filter((e) => e.status === "sending" && e.updatedAt < olderThan);
+    for (const e of stale) {
+      e.status = "failed";
+      e.lastError = "interrupted";
+    }
+    return stale.map((e) => ({ ...e }));
+  }),
+}));
+
+vi.mock("@/modules/mailing/repositories/campaigns-repo", () => ({
+  refreshCampaignStats: vi.fn(async () => null),
 }));
 
 vi.mock("@/modules/mailing/repositories/mail-log-repo", () => ({
@@ -192,7 +205,7 @@ function makeEntry(overrides: Partial<FakeEntry>): FakeEntry {
     cancelReason: null,
     createdAt: overrides.createdAt ?? new Date(),
     sentAt: null,
-    updatedAt: new Date(),
+    updatedAt: overrides.updatedAt ?? new Date(),
   };
 }
 
@@ -494,5 +507,63 @@ describe("send-tick — isInSendWindow (fuseau horaire)", () => {
       if (original === undefined) delete process.env.TZ;
       else process.env.TZ = original;
     }
+  });
+});
+
+describe("send-tick — B3 entrées `sending` orphelines", () => {
+  it("sending > 15 min → failed (jamais pending), notif ; sending récente intacte", async () => {
+    settingsState = baseSettings({ dailyCap: 25 });
+    const now = new Date();
+    queue = [
+      makeEntry({ _id: "old", status: "sending", updatedAt: new Date(now.getTime() - 20 * 60_000) }),
+      makeEntry({ _id: "fresh", companyId: "c2", status: "sending", updatedAt: new Date(now.getTime() - 60_000) }),
+    ];
+    const smtp = { send: vi.fn(async () => ({ messageId: "<x@y>" })) };
+    const { notify } = await import("@/modules/shared/pushover/notify");
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+    await runSendLoop({ smtp, twenty: null, now });
+    expect(queue.find((e) => e._id === "old")!.status).toBe("failed");
+    expect(queue.find((e) => e._id === "fresh")!.status).toBe("sending");
+    expect(smtp.send).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalled();
+  });
+});
+
+describe("send-tick — B7 stats campagne rafraîchies", () => {
+  it("une entrée campagne traitée → refreshCampaignStats(campaignId)", async () => {
+    settingsState = baseSettings({ dailyCap: 25 });
+    queue = [makeEntry({ _id: "camp1", kind: "campaign", sequenceStep: null, campaignId: "K1", priority: 3 })];
+    const smtp = { send: vi.fn(async () => ({ messageId: "<k@y>" })) };
+    const { refreshCampaignStats } = await import("@/modules/mailing/repositories/campaigns-repo");
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+    await runSendLoop({ smtp, twenty: null, now: new Date() });
+    expect(refreshCampaignStats).toHaveBeenCalledWith("K1");
+  });
+});
+
+describe("send-tick — signature HTML", () => {
+  it("signature active → SMTP reçoit text + html, corps en base inchangé", async () => {
+    settingsState = baseSettings({
+      dailyCap: 25,
+      signature: { enabled: true, html: '<b>Pierre</b><br><a href="https://p.fr">p.fr</a>', text: "" },
+    });
+    queue = [makeEntry({ _id: "sig1", body: "Bonjour,\n\nCorps." })];
+    const smtp = { send: vi.fn(async (_i: any) => ({ messageId: "<s@y>" })) };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+    await runSendLoop({ smtp, twenty: null, now: new Date() });
+    const input = smtp.send.mock.calls[0]![0];
+    expect(input.text).toContain("Corps.\n\n-- \nPierre");
+    expect(input.html).toContain("<b>Pierre</b>");
+    expect(input.html).toContain("Bonjour,<br>");
+    expect(queue[0]!.body).toBe("Bonjour,\n\nCorps.");
+  });
+
+  it("signature inactive → html null (texte brut)", async () => {
+    settingsState = baseSettings({ dailyCap: 25 });
+    queue = [makeEntry({ _id: "sig2" })];
+    const smtp = { send: vi.fn(async (_i: any) => ({ messageId: "<t@y>" })) };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+    await runSendLoop({ smtp, twenty: null, now: new Date() });
+    expect(smtp.send.mock.calls[0]![0].html).toBeNull();
   });
 });

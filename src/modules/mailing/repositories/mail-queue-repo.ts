@@ -80,6 +80,7 @@ export async function enqueue(input: EnqueueInput): Promise<EnqueueResult> {
       threading: input.threading,
       status: "pending",
       attempts: 0,
+      active: true,
     });
     return { duplicate: false, entry: toDomain(doc.toObject() as MailQueueMongoDoc) };
   } catch (err) {
@@ -167,12 +168,43 @@ export async function markFailed(id: string, error: string): Promise<void> {
   );
 }
 
-export async function markCancelled(id: string, reason: string): Promise<void> {
+/**
+ * Annule une entrée. Restreint aux statuts non terminaux : annuler une entrée
+ * `sent` la sortirait de l'index d'unicité et autoriserait un renvoi du step.
+ * Renvoie `false` si l'entrée n'était pas dans un des statuts autorisés.
+ */
+export async function markCancelled(
+  id: string,
+  reason: string,
+  fromStatuses: readonly MailQueueStatus[] = ["pending", "sending"],
+): Promise<boolean> {
   await connectDb();
-  await MailQueueModel.updateOne(
-    { _id: id },
-    { $set: { status: "cancelled", cancelReason: reason.slice(0, 200) } },
+  const r = await MailQueueModel.updateOne(
+    { _id: id, status: { $in: [...fromStatuses] } },
+    { $set: { status: "cancelled", cancelReason: reason.slice(0, 200), active: false } },
   );
+  return r.modifiedCount > 0;
+}
+
+/**
+ * B3 — une entrée reste `sending` si le process meurt entre le claim et
+ * markSent/markFailed. On la passe en `failed` (« interrupted ») et JAMAIS en
+ * `pending` : on ne sait pas si le SMTP est parti, un renvoi automatique
+ * risquerait un doublon. L'humain tranche via « Réessayer ».
+ */
+export async function failStaleSending(olderThan: Date): Promise<MailQueueEntry[]> {
+  await connectDb();
+  const stale = await MailQueueModel.find({ status: "sending", updatedAt: { $lt: olderThan } })
+    .lean<MailQueueMongoDoc[]>();
+  if (stale.length === 0) return [];
+  await MailQueueModel.updateMany(
+    { _id: { $in: stale.map((d) => d._id) }, status: "sending" },
+    {
+      $set: { status: "failed", lastError: "interrupted: worker arrêté pendant l'envoi — vérifier avant de réessayer" },
+      $inc: { attempts: 1 },
+    },
+  );
+  return stale.map(toDomain);
 }
 
 /**
@@ -200,7 +232,7 @@ export async function cancelPendingForCompany(
   await connectDb();
   const r = await MailQueueModel.updateMany(
     { companyId, status: "pending" },
-    { $set: { status: "cancelled", cancelReason: reason.slice(0, 200) } },
+    { $set: { status: "cancelled", cancelReason: reason.slice(0, 200), active: false } },
   );
   return r.modifiedCount ?? 0;
 }

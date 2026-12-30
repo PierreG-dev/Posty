@@ -16,6 +16,7 @@ const baseSettings = {
   imap: { host: "", port: 993, user: "", pass: "", archiveFolder: "Posty", inboxFolder: "INBOX", spamFolder: "Spam" },
   twenty: { apiUrl: "" },
   greeting: { model: "x", temperature: 0, maxTokens: 100, systemPrompt: "" },
+  signature: { enabled: false, html: "", text: "" },
   bccLogs: null,
   paused: false,
   dryRun: false,

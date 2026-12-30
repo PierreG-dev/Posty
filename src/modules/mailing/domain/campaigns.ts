@@ -19,6 +19,21 @@ export const CAMPAIGN_STATUSES = [
 ] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
+/**
+ * Transition automatique queued → sending → done, dérivée de l'état de la
+ * file. `draft` et `cancelled` ne bougent jamais tout seuls ; `done` est
+ * terminal. `inflight` = entrées pending + sending.
+ */
+export function nextCampaignStatus(
+  current: CampaignStatus,
+  counts: { inflight: number; sent: number },
+): CampaignStatus {
+  if (current !== "queued" && current !== "sending") return current;
+  if (counts.inflight === 0) return "done";
+  if (counts.sent > 0) return "sending";
+  return current;
+}
+
 export const campaignInputSchema = z.object({
   name: z.string().min(1).max(200),
   subject: z.string().min(1).max(300),

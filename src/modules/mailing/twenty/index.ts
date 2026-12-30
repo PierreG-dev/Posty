@@ -5,6 +5,7 @@ import type { TwentyClient } from "./types";
 export * from "./types";
 export { HttpTwentyClient } from "./client";
 export { MockTwentyClient } from "./mock";
+export { listAllCompanies } from "./list-all";
 
 /**
  * Fabrique le client Twenty depuis l'env. Renvoie `null` si la configuration
