@@ -55,8 +55,6 @@ export async function createImapflowClient(settings: MailSettings): Promise<Imap
     host: settings.imap.host,
     port: settings.imap.port,
     secure: settings.imap.port === 993,
-    // Hors 993 (TLS implicite), STARTTLS obligatoire : pas d'AUTH en clair.
-    ...(settings.imap.port === 993 ? {} : { doSTARTTLS: true }),
     auth: { user: settings.imap.user, pass: settings.imap.pass },
     logger: false,
   });

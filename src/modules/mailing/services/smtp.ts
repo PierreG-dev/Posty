@@ -42,9 +42,6 @@ export async function createNodemailerClient(settings: MailSettings): Promise<Sm
     host: settings.smtp.host,
     port: settings.smtp.port,
     secure: settings.smtp.secure,
-    // Sans TLS implicite (465), STARTTLS est OBLIGATOIRE : les identifiants
-    // ne partent jamais en clair. Un serveur sans STARTTLS échoue à l'envoi.
-    requireTLS: !settings.smtp.secure,
     auth:
       settings.smtp.user || settings.smtp.pass
         ? { user: settings.smtp.user, pass: settings.smtp.pass }
