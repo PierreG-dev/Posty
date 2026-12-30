@@ -78,8 +78,25 @@ export async function getMailSettings(): Promise<MailSettings> {
 // n'importe quelle valeur saisie dans l'UI reprendre la main.
 // N'est appliqué qu'à la lecture (getMailSettings), jamais à l'écriture,
 // pour ne pas persister les valeurs env dans Mongo.
+/**
+ * Le mot de passe .env n'est utilisé que pour le serveur/compte .env : si la
+ * base pointe vers un autre host ou un autre user, on ne lui envoie PAS
+ * SMTP_PASS / IMAP_PASS (sinon changer le host suffirait à exfiltrer le
+ * secret au premier login SMTP).
+ */
+export function envSecretApplies(
+  db: { host: string; user: string },
+  envCfg: { host?: string; user?: string },
+): boolean {
+  const hostOk = !db.host || db.host === (envCfg.host ?? "");
+  const userOk = !db.user || db.user === (envCfg.user ?? "");
+  return hostOk && userOk;
+}
+
 function applyEnvFallbacks(settings: MailSettings): MailSettings {
   const e = env();
+  const smtpEnvPass = envSecretApplies(settings.smtp, { host: e.SMTP_HOST, user: e.SMTP_USER }) ? e.SMTP_PASS : undefined;
+  const imapEnvPass = envSecretApplies(settings.imap, { host: e.IMAP_HOST, user: e.IMAP_USER }) ? e.IMAP_PASS : undefined;
   return {
     ...settings,
     smtp: {
@@ -89,14 +106,14 @@ function applyEnvFallbacks(settings: MailSettings): MailSettings {
       // et que Mongo est resté au défaut, env gagne — même logique que port.
       secure: settings.smtp.secure || e.SMTP_SECURE || false,
       user: settings.smtp.user || e.SMTP_USER || "",
-      pass: settings.smtp.pass || e.SMTP_PASS || "",
+      pass: settings.smtp.pass || smtpEnvPass || "",
       from: settings.smtp.from || e.SMTP_FROM || "",
     },
     imap: {
       host: settings.imap.host || e.IMAP_HOST || "",
       port: settings.imap.port || e.IMAP_PORT || 993,
       user: settings.imap.user || e.IMAP_USER || "",
-      pass: settings.imap.pass || e.IMAP_PASS || "",
+      pass: settings.imap.pass || imapEnvPass || "",
       archiveFolder: settings.imap.archiveFolder || e.IMAP_ARCHIVE_FOLDER,
       inboxFolder: settings.imap.inboxFolder,
       spamFolder: settings.imap.spamFolder,
@@ -112,12 +129,20 @@ export async function updateMailSettings(patch: Partial<MailSettingsInput>): Pro
     throw new Error(`MailSettings invalide : ${parsed.error.issues.map((i) => i.message).join(", ")}`);
   }
   // B8 — l'UI ne reçoit jamais les mots de passe : un `pass` vide signifie
-  // « inchangé ». On reprend la valeur en base avant d'écraser le sous-doc.
+  // « inchangé ». On reprend la valeur en base avant d'écraser le sous-doc,
+  // MAIS seulement si le serveur et le compte n'ont pas changé : sinon le
+  // mot de passe enregistré partirait vers un host arbitraire.
   const data = { ...parsed.data };
   if (data.smtp || data.imap) {
     const current = await MailSettingsModel.findById(MAIL_SETTINGS_ID).lean<MailSettingsDoc>();
-    if (data.smtp && !data.smtp.pass) data.smtp = { ...data.smtp, pass: current?.smtp?.pass ?? "" };
-    if (data.imap && !data.imap.pass) data.imap = { ...data.imap, pass: current?.imap?.pass ?? "" };
+    if (data.smtp && !data.smtp.pass) {
+      assertSameEndpoint("SMTP", current?.smtp, data.smtp);
+      data.smtp = { ...data.smtp, pass: current?.smtp?.pass ?? "" };
+    }
+    if (data.imap && !data.imap.pass) {
+      assertSameEndpoint("IMAP", current?.imap, data.imap);
+      data.imap = { ...data.imap, pass: current?.imap?.pass ?? "" };
+    }
   }
   const doc = await MailSettingsModel.findByIdAndUpdate(
     MAIL_SETTINGS_ID,
@@ -126,6 +151,34 @@ export async function updateMailSettings(patch: Partial<MailSettingsInput>): Pro
   ).lean<MailSettingsDoc>();
   if (!doc) throw new Error("MailSettings introuvable après upsert");
   return toDomain(doc);
+}
+
+export class MailSettingsCredentialError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MailSettingsCredentialError";
+  }
+}
+
+interface Endpoint {
+  host?: string | null;
+  port?: number | null;
+  user?: string | null;
+  pass?: string | null;
+}
+
+/** Host/port/user modifiés sans nouveau mot de passe → refus explicite. */
+export function assertSameEndpoint(label: string, current: Endpoint | undefined, next: Endpoint): void {
+  if (!current?.pass) return; // rien d'enregistré à protéger
+  const changed =
+    (current.host ?? "") !== (next.host ?? "") ||
+    (current.user ?? "") !== (next.user ?? "") ||
+    Number(current.port ?? 0) !== Number(next.port ?? 0);
+  if (changed) {
+    throw new MailSettingsCredentialError(
+      `${label} : serveur, port ou utilisateur modifié — ressaisis le mot de passe.`,
+    );
+  }
 }
 
 export type SecretSource = "db" | "env" | "none";

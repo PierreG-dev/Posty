@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { mailSettingsInputSchema } from "@/modules/mailing/domain/mail-settings";
 import {
   getMailSettingsForUi,
+  MailSettingsCredentialError,
   updateMailSettings,
 } from "@/modules/mailing/repositories/mail-settings-repo";
 
@@ -21,7 +22,14 @@ export async function PUT(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Payload invalide", issues: parsed.error.issues }, { status: 400 });
   }
-  await updateMailSettings(parsed.data);
+  try {
+    await updateMailSettings(parsed.data);
+  } catch (err) {
+    if (err instanceof MailSettingsCredentialError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    throw err;
+  }
   const settings = await getMailSettingsForUi();
   return NextResponse.json({ settings });
 }
