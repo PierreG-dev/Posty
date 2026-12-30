@@ -11,9 +11,4 @@ services:
       TZ: Europe/Paris
     ports:
       - "3000:3000"
-    volumes:
-      - assets:/data/assets
     restart: unless-stopped
-
-volumes:
-  assets:

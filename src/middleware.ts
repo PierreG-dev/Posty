@@ -5,7 +5,6 @@ const PUBLIC_PATHS = [
   "/login",
   "/api/auth/login",
   "/api/auth/logout",
-  "/api/linkedin/callback",
 ];
 
 function isPublic(pathname: string): boolean {

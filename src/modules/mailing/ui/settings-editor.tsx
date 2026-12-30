@@ -4,10 +4,13 @@ import * as React from "react";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Textarea } from "@/modules/shared/ui/primitives";
 import type { MailSettingsForUi, SecretSource } from "@/modules/mailing/repositories/mail-settings-repo";
 import { SignatureEditor } from "./signature-editor";
+import { PushoverSettings } from "@/modules/shared/ui/pushover-settings";
+import type { PushoverStatus } from "@/modules/shared/settings/repo";
 
 interface Props {
   initialSettings: MailSettingsForUi;
   twentyConfigured: boolean;
+  pushover: PushoverStatus;
 }
 
 // B8 — les mots de passe ne sont jamais renvoyés au navigateur. Champ vide =
@@ -22,7 +25,7 @@ function envPlaceholder(v: string | number | undefined): string | undefined {
   return v === undefined || v === "" ? undefined : `.env : ${v}`;
 }
 
-export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
+export function SettingsEditor({ initialSettings, twentyConfigured, pushover }: Props) {
   const [s, setS] = React.useState<MailSettingsForUi>(initialSettings);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -72,7 +75,7 @@ export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
   return (
     <div className="p-8 space-y-6 max-w-4xl">
       <header>
-        <h1 className="text-xl font-semibold">Réglages Mailing</h1>
+        <h1 className="text-xl font-semibold">Réglages</h1>
       </header>
 
       {msg ? <Alert tone="success">{msg}</Alert> : null}
@@ -95,6 +98,8 @@ export function SettingsEditor({ initialSettings, twentyConfigured }: Props) {
           />
         </div>
       </Card>
+
+      <PushoverSettings initial={pushover} />
 
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between">

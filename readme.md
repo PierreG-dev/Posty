@@ -1,36 +1,38 @@
 # Posty
 
-Application web personnelle qui remplace deux workflows n8n :
+Application web personnelle de **prospection email**, qui remplace le workflow n8n de mailing :
 
-- **Module LinkedIn** — planifie, génère et publie mes posts LinkedIn (thèmes, créneaux, file, génération IA, visuels).
-- **Module Mailing** — prospection email : séquence automatique, campagnes ponctuelles, archivage IMAP, détection des bounces et des réponses.
-
-Les deux modules sont **étanches** au niveau code (voir `CLAUDE.md`).
+- séquence automatique en trois mails (premier contact, deux relances) pilotée par Twenty CRM ;
+- campagnes ponctuelles ;
+- archivage IMAP ;
+- détection des bounces et des réponses ;
+- signature HTML et page de test d'envoi de bout en bout.
 
 ## Développement local
 
 ```bash
-# 1. Installer les deps
+# 1. Installer les dépendances
 npm install
 
-# 2. Copier l'exemple d'env, remplir les valeurs
+# 2. Copier l'exemple d'env et remplir les valeurs
 cp .env.example .env
 
-# 3. Générer le hash du mot de passe (encodé base64 pour compat env)
+# 3. Générer le hash du mot de passe (encodé en base64 pour la compatibilité env)
 npm run hash-password -- "monMotDePasse"
 # → colle la ligne AUTH_PASSWORD_HASH=... dans .env
 
-# 4. Générer les autres secrets
+# 4. Générer le secret de session
 node -e "console.log('SESSION_SECRET=' + require('crypto').randomBytes(48).toString('base64url'))"
-node -e "console.log('ENCRYPTION_KEY=' + require('crypto').randomBytes(32).toString('base64'))"
 
-# 5. Lancer Mongo (docker one-liner si tu n'en as pas)
+# 5. Lancer Mongo (one-liner docker si tu n'en as pas)
 docker run -d --name posty-mongo -p 27017:27017 mongo:7
 
 # 6. Lancer les deux services (deux terminaux)
-npm run dev        # web  → http://localhost:3000
+npm run dev        # web    → http://localhost:3000
 npm run worker     # worker → tick toutes les 60 s
 ```
+
+⚠️ Si ton `.env` pointe sur la base et le Twenty de production, `npm run worker` enverra de vrais mails dès qu'un créneau s'ouvre (sauf si `dryRun` est actif dans `/mailing/settings`).
 
 ## Contrôles avant commit
 
@@ -38,30 +40,28 @@ npm run worker     # worker → tick toutes les 60 s
 npm run typecheck && npm run lint && npm test
 ```
 
-Doit passer. Sinon on ne pousse pas.
+Les trois doivent passer, sinon on ne pousse pas.
 
 ## Déploiement (Coolify)
 
-- **Une seule image Docker** (`Dockerfile` à la racine).
-- **Deux services** Coolify pointant sur la même image et la même base MongoDB :
-  - `web`   → `CMD ["npx", "next", "start", "-p", "3000"]` (défaut du Dockerfile).
-  - `worker` → `command: node dist-worker/worker/index.js`, aucun port exposé.
-- **Un volume persistant** monté sur `/data/assets` pour les visuels générés.
-- Variables d'env : voir `.env.example`. Tous les secrets côté Coolify.
-- `TZ=Europe/Paris` sur les deux services (ceinture + bretelles, le calcul est déjà en Europe/Paris via Luxon).
+- **Une seule image Docker** (`Dockerfile` à la racine) qui lance le web et le worker (`docker-entrypoint.sh`).
+- Variables d'env : voir `.env.example`. Tous les secrets restent côté Coolify.
+- `TZ=Europe/Paris` (ceinture et bretelles : les calculs sont déjà ancrés sur Europe/Paris via Luxon).
+- Migrations one-shot : voir `docs/lots/` (ex. `npm run migrate:queue-active -- --apply` au lot 12).
 
-## Checklist délivrabilité (module Mailing — CDC-02 §10)
+## Checklist délivrabilité (CDC-02 §10)
 
 À valider **avant** le premier envoi réel, indépendamment du code :
 
-- [ ] **SPF** publié sur `pierre-godino.com` — inclut le serveur SMTP sortant.
-- [ ] **DKIM** signé sur tous les envois — clé publique publiée, signature vérifiée sur un mail test.
-- [ ] **DMARC** publié — au minimum `p=none` pour observer, puis `p=quarantine`.
-- [ ] Envois en **texte brut**, jamais de HTML.
+- [ ] **SPF** publié sur le domaine expéditeur. Il inclut le serveur SMTP sortant.
+- [ ] **DKIM** : tous les envois sont signés, la clé publique est publiée, la signature a été vérifiée sur un mail de test.
+- [ ] **DMARC** publié : au minimum `p=none` pour observer, puis `p=quarantine`.
+- [ ] Corps des mails en **texte brut**. Seule la signature peut être en HTML (`multipart/alternative`, partie texte toujours présente).
 - [ ] **Aucun pixel de suivi, aucun lien raccourci.**
-- [ ] Volume plafonné à **25/jour**, jitter aléatoire entre envois.
+- [ ] Volume plafonné (`dailyCap`), jitter aléatoire entre envois.
 - [ ] Arrêt immédiat sur bounce et sur réponse (§8 CDC-02).
+- [ ] Rendu vérifié avec `/mailing/test` (vraie boîte Gmail et Outlook).
 
 ## Structure
 
-Voir `CLAUDE.md` pour la règle d'or entre modules et l'arborescence.
+Voir `CLAUDE.md` (contraintes de code, arborescence) et `docs/CDC-posty-02-mailing.md` (spécification).

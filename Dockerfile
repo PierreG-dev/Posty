@@ -39,7 +39,7 @@ COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
 
 RUN addgroup -g 1001 -S nodejs && adduser -S posty -u 1001 -G nodejs
-RUN mkdir -p /data/assets && chown -R posty:nodejs /data /app
+RUN chown -R posty:nodejs /app
 USER posty
 
 EXPOSE 3000

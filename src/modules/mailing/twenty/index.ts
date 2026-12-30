@@ -9,8 +9,8 @@ export { listAllCompanies } from "./list-all";
 
 /**
  * Fabrique le client Twenty depuis l'env. Renvoie `null` si la configuration
- * est absente — les routes concernées répondent alors 503, comme le pattern
- * LinkedIn (voir `src/modules/shared/env.ts`).
+ * est absente — les routes concernées répondent alors 503 (voir
+ * `src/modules/shared/env.ts`).
  */
 export function twentyFromEnv(): TwentyClient | null {
   const e = env();

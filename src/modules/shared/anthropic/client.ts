@@ -1,9 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "@/modules/shared/env";
 
-// Client Anthropic partagé (shared/) — utilisable par tous les modules. Le
-// module linkedin garde temporairement le sien (linkedin/ai/anthropic-client)
-// par continuité ; à unifier lors d'un futur refactor.
+// Client Anthropic partagé (shared/) — sert à la génération des salutations
+// du mailing (§6.1 CDC-02).
 
 export interface CallClaudeInput {
   system: string;

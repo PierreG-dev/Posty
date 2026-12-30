@@ -1,22 +1,11 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
 
-// Settings singleton — CDC-01 §6.6.
-// Les champs LinkedIn (accessToken, refreshToken, authorUrn) sont chiffrés
-// AU MOMENT DE L'ÉCRITURE dans le repository (shared/settings/repo.ts),
-// jamais côté client. Ici le schéma les stocke tels quels (chaînes opaques).
+// Settings singleton transverses. Depuis le retrait de LinkedIn, il ne porte
+// plus que la configuration Pushover ; les réglages métier du mailing vivent
+// dans `mail_settings`. Les anciens champs (linkedin.*, ai, autoGeneration…)
+// peuvent subsister en base : ils sont ignorés (strict mode Mongoose).
 
 const SINGLETON_ID = "singleton" as const;
-
-const linkedinSchema = new Schema(
-  {
-    authorUrn: { type: String, default: null },
-    accessToken: { type: String, default: null }, // chiffré AES-256-GCM
-    refreshToken: { type: String, default: null }, // chiffré AES-256-GCM
-    expiresAt: { type: Date, default: null },
-    refreshExpiresAt: { type: Date, default: null },
-  },
-  { _id: false },
-);
 
 const pushoverSchema = new Schema(
   {
@@ -27,24 +16,10 @@ const pushoverSchema = new Schema(
   { _id: false },
 );
 
-const aiSchema = new Schema(
-  {
-    model: { type: String, default: "claude-sonnet-5" },
-    temperature: { type: Number, default: 1.0 },
-  },
-  { _id: false },
-);
-
 const settingsSchema = new Schema(
   {
     _id: { type: String, default: SINGLETON_ID },
-    autoGeneration: { type: Boolean, default: false },
-    dryRun: { type: Boolean, default: true },
-    timezone: { type: String, default: "Europe/Paris" },
-    minQueueAlert: { type: Number, default: 3 },
     pushover: { type: pushoverSchema, default: () => ({}) },
-    linkedin: { type: linkedinSchema, default: () => ({}) },
-    ai: { type: aiSchema, default: () => ({}) },
   },
   { timestamps: true, collection: "settings" },
 );

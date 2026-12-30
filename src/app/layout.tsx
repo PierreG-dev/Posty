@@ -14,7 +14,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Posty",
-  description: "Gestion et publication automatisée — LinkedIn & Mailing.",
+  description: "Prospection email automatisée — séquence, campagnes, suivi des réponses.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

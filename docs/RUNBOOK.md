@@ -12,31 +12,24 @@ Ordre à respecter. Chaque étape doit être verte avant de passer à la suivant
 
 ### Étape 1 — Déploiement en `dryRun`
 
-1. Déployer Posty sur Coolify (web + worker, même image). Volume `/data/assets`
-   monté. `.env` complet (`.env.example` = référence).
-2. Dans les réglages Posty :
-   - **LinkedIn** : `settings.dryRun = true`.
-   - **Mailing** : `settings.dryRun = true`. `settings.paused = false`.
+1. Déployer Posty sur Coolify (web + worker, même image). `.env` complet
+   (`.env.example` = référence).
+2. Dans `/mailing/settings` : `dryRun = true`, `paused = false`.
 3. Vérifier :
-   - `/settings` → connexion Twenty OK (bouton « ping »).
-   - `/linkedin` → OAuth LinkedIn connecté, URN présent.
-   - `/mailing` → SMTP configuré (pas encore d'envoi), IMAP connecté.
+   - `/mailing/settings` → connexion Twenty OK (bouton « Tester la connexion »),
+     Pushover activé (bouton « Envoyer une notif de test »).
+   - `/mailing/test` → un mail de test part et arrive (SMTP, signature,
+     archive IMAP).
    - `npm run worker` tourne (logs `worker.tick`).
 
 ### Étape 2 — Recette en `dryRun`, sans arrêter n8n
 
 Posty et n8n tournent **en parallèle** pendant deux semaines pleines (soit 4
-créneaux mailing : deux mardis 10:30, deux jeudis 14:00, et environ 6
-publications LinkedIn).
+créneaux : deux mardis 10:30, deux jeudis 14:00).
 
-Pendant cette période :
-
-- **LinkedIn** : chaque créneau produit une entrée `publications` en dryRun
-  (§10.7 CDC-01). Le payload doit être identique à ce que je publierais à la
-  main. Aucun post ne part sur le profil.
-- **Mailing** : chaque créneau enfile et écrit dans `mail_log` avec
-  `dryRun=true`. Twenty n'est **pas** patché par Posty (le PATCH `dryRun`
-  est court-circuité §6.2). En parallèle, n8n patche Twenty comme d'habitude.
+Pendant cette période, chaque créneau enfile et écrit dans `mail_log` avec
+`dryRun=true`. Twenty n'est **pas** patché par Posty (le PATCH en `dryRun`
+est court-circuité, §6.2). En parallèle, n8n patche Twenty comme d'habitude.
 
 ### Étape 3 — Comparaison avec n8n
 
@@ -64,8 +57,8 @@ pas sur un `red`.
 
 ### Étape 4 — Coupure de n8n
 
-1. **Désactiver** les deux workflows n8n (workflow A et B). Ne pas les
-   supprimer : on veut pouvoir les réactiver (rollback).
+1. **Désactiver** le workflow n8n de mailing. Ne pas le supprimer : on veut
+   pouvoir le réactiver (rollback).
 2. Vérifier une dernière fois qu'aucun autre workflow n8n ne touche à Twenty
    sur les champs `toContact`, `followupCount`, `lastContactedAt`,
    `nextFollowupAt`, `lastMessageId`.
@@ -76,12 +69,9 @@ pas sur un `red`.
 
 Après **24 h** au moins depuis l'étape 4, sans incident :
 
-1. `settings.dryRun = false` côté Mailing.
-2. `settings.dryRun = false` côté LinkedIn.
-3. Vérifier au prochain créneau que le mail part vraiment (`mail_log.dryRun =
-   false`, présence dans le dossier IMAP `Posty`) et que le post part vraiment
-   (`publications.outcome = 'published'`, lien LinkedIn cliquable).
-4. Pushover de test envoyé et reçu (bouton dans `/settings`).
+1. `dryRun = false` dans `/mailing/settings`.
+2. Vérifier au prochain créneau que le mail part vraiment (`mail_log.dryRun =
+   false`, présence dans le dossier IMAP `Posty`) et le récap Pushover.
 
 Bascule terminée.
 
@@ -95,47 +85,34 @@ que ce que n8n écrivait déjà (§3.1 CDC-02). Un retour arrière n'implique do
 
 ### Rollback d'urgence (< 5 minutes)
 
-1. `settings.paused = true` côté Mailing (arrêt de tous les envois).
-2. `settings.dryRun = true` côté LinkedIn (arrêt de toute publication).
-3. Réactiver les workflows n8n (workflow A et B).
+1. `paused = true` dans `/mailing/settings` (arrêt de tous les envois).
+2. Réactiver le workflow n8n de mailing.
 
 À ce moment, n8n reprend la main sur Twenty comme avant.
-
-### Rollback progressif
-
-Si l'incident est cerné (bug LinkedIn seul, ou bug Mailing seul), on peut
-rollback un seul module :
-
-- LinkedIn seul : `dryRun=true` sur LinkedIn, garder Mailing en prod.
-- Mailing seul : `paused=true` sur Mailing, réactiver le workflow n8n B, garder
-  LinkedIn en prod.
 
 ---
 
 ## 3. Incidents fréquents et parades
 
-### 3.1 Créneau manqué (worker down au moment du tick)
+### 3.1 Créneau ou job manqué (worker down au moment prévu)
 
-Posty rattrape automatiquement un créneau manqué de **moins de 15 minutes**
-(§7.1 CDC-01, `CATCHUP_WINDOW_MIN`). Au-delà : loggé en `publications.skipped`,
-Pushover envoyé, **pas** de rattrapage automatique.
+Le créneau d'envoi ne s'ouvre que ±30 s autour de l'heure prévue : **pas de
+rattrapage automatique**. Chaque job écrit son passage dans `mail_job_runs`.
+Au boot du worker puis toutes les heures, un créneau ou un job quotidien
+(5:00, 6:00, 7:00) passé sans run déclenche **une** alerte Pushover
+« ⏰ … n'a pas tourné ».
 
-Rejouer manuellement :
+Rien n'est perdu : les entrées `mail_queue` restent `pending` et partent au
+créneau suivant. Si c'est urgent : `scripts/mailing-force-send.ts` (envoi
+immédiat hors fenêtre, quota respecté).
 
-- LinkedIn : depuis `/linkedin`, bouton « Publier maintenant » sur le prochain
-  post de la file.
-- Mailing : l'entrée `mail_queue` reste en `pending` — elle sera reprise au
-  créneau suivant. Rien à faire.
+### 3.2 Envoi interrompu (`interrupted`)
 
-### 3.2 Token LinkedIn expiré
-
-Le job quotidien `worker/jobs/refresh-token.ts` rafraîchit si l'access token
-expire dans < 7 j, et notifie via Pushover si le refresh token expire dans
-< 14 j. Si tu reçois l'alerte :
-
-1. Aller sur `/linkedin/settings`.
-2. Cliquer « Reconnecter » → OAuth complet.
-3. Le nouveau refresh token est chiffré au repos (`ENCRYPTION_KEY`, AES-256-GCM).
+Une entrée restée `sending` plus de 15 min (worker arrêté pendant un envoi)
+passe en `failed` avec `lastError: interrupted…`, et une alerte Pushover part.
+Elle n'est **jamais** renvoyée automatiquement : on ne sait pas si le SMTP
+est parti. Vérifier dans le dossier IMAP `Posty` et la boîte d'envoi, puis
+« Réessayer » dans `/mailing/queue` si le mail n'est pas parti.
 
 ### 3.3 Bounce hard sur un contact
 
@@ -148,7 +125,10 @@ manuelle sauf si tu veux réhabiliter le contact (rare).
 Traitement automatique : `paused=true`, entrées en attente annulées, Pushover
 envoyé. **Aucun changement de statut Twenty** (§8.2 CDC-02).
 
-Décision humaine dans `/mailing/contacts/{id}` :
+Les réponses automatiques (absence, `Auto-Submitted`, `Precedence: bulk`)
+sont ignorées.
+
+Décision humaine dans `/mailing/inbox` :
 - « Passer en CLIENT dans Twenty » → PATCH `status=CLIENT`.
 - « Reprendre la séquence » → `paused=false`.
 
@@ -213,9 +193,10 @@ SPF/DKIM aligné finira en spam et brûlera la réputation du domaine.
 
 ### Test global
 
-Envoyer un mail depuis Posty en `dryRun=false` à `check-auth@verifier.port25.com`
-puis à `mail-tester.com` (via une adresse jetable qu'ils fournissent).
-Score ≥ 9/10 attendu.
+Depuis `/mailing/test`, envoyer un mail à `check-auth@verifier.port25.com`,
+puis à l'adresse jetable fournie par `mail-tester.com`. Score ≥ 9/10 attendu.
+Le test passe par le pipeline réel (signature incluse) sans toucher Twenty, le
+quota ni le suivi des réponses.
 
 ---
 

@@ -19,7 +19,7 @@ export function LoginForm({ error }: { error?: string }) {
         body: JSON.stringify({ password }),
       });
       if (res.ok) {
-        router.replace("/linkedin");
+        router.replace("/mailing");
         router.refresh();
         return;
       }

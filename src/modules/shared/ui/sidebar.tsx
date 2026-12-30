@@ -1,12 +1,7 @@
 import Link from "next/link";
 import {
   LayoutDashboard,
-  Send,
   Settings,
-  Tag,
-  PlusCircle,
-  History,
-  Calendar,
   Users,
   FileText,
   Inbox,
@@ -14,15 +9,6 @@ import {
   Megaphone,
   FlaskConical,
 } from "lucide-react";
-
-const linkedinItems = [
-  { href: "/linkedin", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/linkedin/posts", label: "Posts", icon: Send },
-  { href: "/linkedin/themes", label: "Thèmes", icon: Tag },
-  { href: "/linkedin/calendar", label: "Calendrier", icon: Calendar },
-  { href: "/linkedin/posts/new", label: "Nouveau post", icon: PlusCircle },
-  { href: "/linkedin/history", label: "Historique", icon: History },
-];
 
 const mailingItems = [
   { href: "/mailing", label: "Dashboard", icon: LayoutDashboard },
@@ -43,14 +29,6 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        <Section title="LinkedIn">
-          {linkedinItems.map((it) => (
-            <NavLink key={it.href} href={it.href} icon={it.icon}>
-              {it.label}
-            </NavLink>
-          ))}
-        </Section>
-
         <Section title="Mailing">
           {mailingItems.map((it) => (
             <NavLink key={it.href} href={it.href} icon={it.icon}>
@@ -59,12 +37,6 @@ export function Sidebar() {
           ))}
         </Section>
       </nav>
-
-      <div className="border-t border-border p-3">
-        <NavLink href="/settings" icon={Settings}>
-          Réglages
-        </NavLink>
-      </div>
     </aside>
   );
 }
