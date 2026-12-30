@@ -17,16 +17,21 @@ describe("mail settings — protection des mots de passe", () => {
     );
     expect(() => assertSameEndpoint("SMTP", current, { ...current, user: "other", pass: "" })).toThrow();
     expect(() => assertSameEndpoint("SMTP", current, { ...current, port: 2525, pass: "" })).toThrow();
+    // Rétrogradation TLS → clair.
+    const tls = { ...current, secure: true };
+    expect(() => assertSameEndpoint("SMTP", tls, { ...tls, secure: false, pass: "" })).toThrow();
+    expect(() => assertSameEndpoint("SMTP", { ...current, secure: false }, { ...current, secure: true, pass: "" })).not.toThrow();
     // Rien d'enregistré : rien à protéger.
     expect(() => assertSameEndpoint("SMTP", { ...current, pass: "" }, { host: "x", pass: "" })).not.toThrow();
   });
 
   it("mot de passe .env réservé au host/user .env", async () => {
     const { envSecretApplies } = await import("@/modules/mailing/repositories/mail-settings-repo");
-    const envCfg = { host: "smtp.ok.fr", user: "me" };
-    expect(envSecretApplies({ host: "", user: "" }, envCfg)).toBe(true);
-    expect(envSecretApplies({ host: "smtp.ok.fr", user: "me" }, envCfg)).toBe(true);
-    expect(envSecretApplies({ host: "evil.example", user: "" }, envCfg)).toBe(false);
-    expect(envSecretApplies({ host: "", user: "attacker" }, envCfg)).toBe(false);
+    const envCfg = { host: "smtp.ok.fr", user: "me", port: 587 };
+    expect(envSecretApplies({ host: "", user: "", port: 587 }, envCfg)).toBe(true);
+    expect(envSecretApplies({ host: "smtp.ok.fr", user: "me", port: 587 }, envCfg)).toBe(true);
+    expect(envSecretApplies({ host: "evil.example", user: "", port: 587 }, envCfg)).toBe(false);
+    expect(envSecretApplies({ host: "", user: "attacker", port: 587 }, envCfg)).toBe(false);
+    expect(envSecretApplies({ host: "", user: "", port: 2525 }, envCfg)).toBe(false);
   });
 });

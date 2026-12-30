@@ -85,23 +85,47 @@ export async function getMailSettings(): Promise<MailSettings> {
  * secret au premier login SMTP).
  */
 export function envSecretApplies(
-  db: { host: string; user: string },
-  envCfg: { host?: string; user?: string },
+  db: { host: string; user: string; port: number },
+  envCfg: { host?: string; user?: string; port: number },
 ): boolean {
   const hostOk = !db.host || db.host === (envCfg.host ?? "");
   const userOk = !db.user || db.user === (envCfg.user ?? "");
-  return hostOk && userOk;
+  const portOk = db.port === envCfg.port;
+  return hostOk && userOk && portOk;
+}
+
+// Mongo persiste toujours le port par défaut du schéma : une valeur égale au
+// défaut est traitée comme « non saisie », sinon SMTP_PORT / IMAP_PORT du
+// .env ne pourrait jamais s'appliquer.
+const SMTP_DEFAULT_PORT = 587;
+const IMAP_DEFAULT_PORT = 993;
+
+function effectivePort(dbPort: number, envPort: number | undefined, def: number): number {
+  if (dbPort && dbPort !== def) return dbPort;
+  return envPort ?? def;
 }
 
 function applyEnvFallbacks(settings: MailSettings): MailSettings {
   const e = env();
-  const smtpEnvPass = envSecretApplies(settings.smtp, { host: e.SMTP_HOST, user: e.SMTP_USER }) ? e.SMTP_PASS : undefined;
-  const imapEnvPass = envSecretApplies(settings.imap, { host: e.IMAP_HOST, user: e.IMAP_USER }) ? e.IMAP_PASS : undefined;
+  const smtpPort = effectivePort(settings.smtp.port, e.SMTP_PORT, SMTP_DEFAULT_PORT);
+  const imapPort = effectivePort(settings.imap.port, e.IMAP_PORT, IMAP_DEFAULT_PORT);
+  const smtpEnvPass = envSecretApplies(
+    { ...settings.smtp, port: smtpPort },
+    { host: e.SMTP_HOST, user: e.SMTP_USER, port: e.SMTP_PORT ?? SMTP_DEFAULT_PORT },
+  )
+    ? e.SMTP_PASS
+    : undefined;
+  const imapEnvPass = envSecretApplies(
+    { ...settings.imap, port: imapPort },
+    { host: e.IMAP_HOST, user: e.IMAP_USER, port: e.IMAP_PORT ?? IMAP_DEFAULT_PORT },
+  )
+    ? e.IMAP_PASS
+    : undefined;
   return {
     ...settings,
     smtp: {
       host: settings.smtp.host || e.SMTP_HOST || "",
-      port: settings.smtp.port || e.SMTP_PORT || 587,
+      port: smtpPort,
       // Booléen : "vide" = false (défaut du schéma Mongo). Si l'env dit true
       // et que Mongo est resté au défaut, env gagne — même logique que port.
       secure: settings.smtp.secure || e.SMTP_SECURE || false,
@@ -111,7 +135,7 @@ function applyEnvFallbacks(settings: MailSettings): MailSettings {
     },
     imap: {
       host: settings.imap.host || e.IMAP_HOST || "",
-      port: settings.imap.port || e.IMAP_PORT || 993,
+      port: imapPort,
       user: settings.imap.user || e.IMAP_USER || "",
       pass: settings.imap.pass || imapEnvPass || "",
       archiveFolder: settings.imap.archiveFolder || e.IMAP_ARCHIVE_FOLDER,
@@ -165,6 +189,7 @@ interface Endpoint {
   port?: number | null;
   user?: string | null;
   pass?: string | null;
+  secure?: boolean | null;
 }
 
 /** Host/port/user modifiés sans nouveau mot de passe → refus explicite. */
@@ -173,7 +198,9 @@ export function assertSameEndpoint(label: string, current: Endpoint | undefined,
   const changed =
     (current.host ?? "") !== (next.host ?? "") ||
     (current.user ?? "") !== (next.user ?? "") ||
-    Number(current.port ?? 0) !== Number(next.port ?? 0);
+    Number(current.port ?? 0) !== Number(next.port ?? 0) ||
+    // Rétrogradation TLS → clair : même exigence qu'un changement de serveur.
+    (current.secure === true && next.secure === false);
   if (changed) {
     throw new MailSettingsCredentialError(
       `${label} : serveur, port ou utilisateur modifié — ressaisis le mot de passe.`,
