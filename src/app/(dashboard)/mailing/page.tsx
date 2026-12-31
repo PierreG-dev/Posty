@@ -82,6 +82,34 @@ export default async function TodayPage() {
         </Alert>
       ) : null}
 
+      {d.setup.some((st) => !st.done) ? (
+        <Card className="p-4 space-y-2">
+          <h2 className="text-sm font-medium">
+            Pour démarrer{" "}
+            <span className="text-fg-muted font-normal">
+              · {d.setup.filter((st) => st.done).length}/{d.setup.length} étapes
+            </span>
+          </h2>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
+            {d.setup.map((st) => (
+              <li key={st.id}>
+                {st.done ? (
+                  <span className="text-published">
+                    <span aria-hidden>✓ </span>
+                    {st.label}
+                  </span>
+                ) : (
+                  <Link href={st.href} className="text-fg-muted hover:text-accent">
+                    <span aria-hidden>☐ </span>
+                    {st.label} <span className="sr-only">(à faire)</span>
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <section aria-labelledby="todo-title" className="space-y-2">
         <h2 id="todo-title" className="text-xs font-mono uppercase tracking-wider text-fg-muted">
           À traiter

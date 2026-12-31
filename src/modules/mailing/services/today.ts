@@ -6,7 +6,10 @@ import {
   countBreakdownOnParisDay,
   countCompaniesContacted,
   countSentPerParisDay,
+  hasRealTestMail,
 } from "@/modules/mailing/repositories/mail-log-repo";
+import { listConnectionChecks } from "@/modules/mailing/repositories/connection-checks-repo";
+import { setupSteps, type SetupStep } from "@/modules/mailing/domain/setup";
 import { countMeta, metaStats } from "@/modules/mailing/repositories/company-meta-repo";
 import { getJobHealth, type JobHealthRow } from "@/modules/mailing/services/job-health";
 import { computeNextSlot } from "@/modules/mailing/domain/schedule";
@@ -31,6 +34,8 @@ export interface TodayData {
   week: { perDay: Array<{ day: string; count: number }>; sent: number; replies: number; hardBounces: number };
   funnel: { contacted: number; replied: number; promoted: number };
   health: JobHealthRow[];
+  /** Checklist « Pour démarrer » ; toutes les étapes faites = masquée. */
+  setup: SetupStep[];
 }
 
 /** Le job d'éligibilité (6:00) tourne-t-il entre `now` et le créneau ? */
@@ -43,7 +48,7 @@ export function eligibilityRunsBefore(now: Date, slot: DateTime): boolean {
 
 export async function loadToday(now: Date = new Date()): Promise<TodayData> {
   const weekStart = DateTime.fromJSDate(now).setZone(PARIS).startOf("week");
-  const [settings, today, replies, hardBounces, failed, sending, failedFirst, pending, perDay, meta, contacted, health] =
+  const [settings, today, replies, hardBounces, failed, sending, failedFirst, pending, perDay, meta, contacted, health, checks, testSent] =
     await Promise.all([
       getMailSettings(),
       countBreakdownOnParisDay(now),
@@ -57,6 +62,8 @@ export async function loadToday(now: Date = new Date()): Promise<TodayData> {
       metaStats(weekStart.toJSDate()),
       countCompaniesContacted(),
       getJobHealth(now),
+      listConnectionChecks(),
+      hasRealTestMail(),
     ]);
 
   const slot = computeNextSlot(settings.sendDays, now);
@@ -80,5 +87,11 @@ export async function loadToday(now: Date = new Date()): Promise<TodayData> {
     },
     funnel: { contacted, replied: meta.replied, promoted: meta.promoted },
     health,
+    setup: setupSteps({
+      checks,
+      signatureEnabled: settings.signature.enabled && settings.signature.html.trim().length > 0,
+      testMailSent: testSent,
+      dryRun: settings.dryRun,
+    }),
   };
 }

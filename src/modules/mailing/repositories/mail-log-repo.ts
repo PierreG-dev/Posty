@@ -266,3 +266,9 @@ export async function countCompaniesContacted(): Promise<number> {
   const ids = await MailLogModel.distinct("companyId", { dryRun: false, test: { $ne: true } });
   return ids.length;
 }
+
+/** Un mail de test est-il réellement parti (checklist de démarrage) ? */
+export async function hasRealTestMail(): Promise<boolean> {
+  await connectDb();
+  return (await MailLogModel.exists({ test: true, dryRun: false })) !== null;
+}

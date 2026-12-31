@@ -12,7 +12,7 @@ const PAGES: Array<{ href: string; name: string; what: string; params?: string }
   {
     href: "/mailing",
     name: "Aujourd'hui",
-    what: "Ce qui est à traiter, mails envoyés aujourd'hui / maximum, prochain envoi, état des tâches automatiques. Boutons « Suspendre les envois » et « Mode simulation ».",
+    what: "Checklist « Pour démarrer » (tant qu'une étape manque), ce qui est à traiter, prochain envoi, semaine, depuis le début, tâches automatiques. Boutons « Suspendre les envois » et « Mode simulation ».",
   },
   { href: "/mailing/inbox", name: "Réponses", what: "Réponses d'écoles à lire (extrait), contacts suspendus à la main, adresses invalides." },
   {
@@ -46,7 +46,12 @@ const PAGES: Array<{ href: string; name: string; what: string; params?: string }
     name: "Ne plus contacter",
     what: "Adresses et domaines (@ecole.fr) qui ne reçoivent plus aucun mail. Vérifié à la programmation et juste avant chaque envoi.",
   },
-  { href: "/mailing/settings", name: "Réglages", what: "Mode d'envoi, SMTP, IMAP, Twenty, Pushover, signature HTML, génération des salutations." },
+  {
+    href: "/mailing/settings",
+    name: "Réglages",
+    what: "Un onglet par sujet, avec l'état du dernier test de connexion (✓ / ✕). « Tester la connexion » porte sur la configuration ENREGISTRÉE.",
+    params: "?onglet=mode|smtp|imap|twenty|signature|salutations|notifications",
+  },
 ];
 
 const TASKS: Array<{ title: string; steps: string[] }> = [

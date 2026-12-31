@@ -1,17 +1,11 @@
 import { NextResponse } from "next/server";
-import { twentyFromEnv } from "@/modules/mailing/twenty";
+import { testTwentyConnection } from "@/modules/mailing/services/connection-tests";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Test de connexion Twenty (résultat mémorisé pour les réglages et la checklist).
 export async function POST() {
-  const client = twentyFromEnv();
-  if (!client) {
-    return NextResponse.json(
-      { ok: false, error: "TWENTY_API_URL ou TWENTY_API_KEY manquant dans .env" },
-      { status: 503 },
-    );
-  }
-  const res = await client.ping();
-  return NextResponse.json(res);
+  const { status, ...r } = await testTwentyConnection();
+  return NextResponse.json(r, { status: status ?? (r.ok ? 200 : 502) });
 }
