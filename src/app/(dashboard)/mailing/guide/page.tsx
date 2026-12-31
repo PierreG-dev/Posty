@@ -29,8 +29,18 @@ const PAGES: Array<{ href: string; name: string; what: string; params?: string }
       "?vue=programmes|en-cours|envoyes|echecs|annules · ?type=sequence|premier|relance1|relance2|campagne · ?q=texte · ?page=N · (vue envoyes) ?non-archives=1 · ?simulation=1 · ?tests=1",
   },
   { href: "/mailing/campaigns", name: "Campagnes", what: "Un même message envoyé à une sélection d'écoles, après les mails de séquence." },
-  { href: "/mailing/sequence", name: "Séquence", what: "Les 3 mails automatiques (premier mail, relance 1, relance 2), blocs réutilisables, heures d'envoi, maximum par jour, délais." },
-  { href: "/mailing/test", name: "Tester un mail", what: "Envoie un vrai mail (rendu complet + signature) à une adresse choisie. N'affecte ni Twenty, ni le maximum du jour, ni les écoles." },
+  {
+    href: "/mailing/sequence",
+    name: "Séquence",
+    what: "Les 3 mails automatiques sur une frise (délais entre eux), éditeur + aperçu réel avec signature, rythme d'envoi et blocs (repliés). Un seul bouton « Enregistrer ».",
+    params: "?mail=premier|relance1|relance2",
+  },
+  {
+    href: "/mailing/test",
+    name: "Tester un mail",
+    what: "Envoie un vrai mail (rendu complet + signature) à une adresse choisie. N'affecte ni Twenty, ni le maximum du jour, ni les écoles.",
+    params: "?mail=premier|relance1|relance2 ou ?campagne=<id> · ?contact=<companyId>",
+  },
   { href: "/mailing/settings", name: "Réglages", what: "Mode d'envoi, SMTP, IMAP, Twenty, Pushover, signature HTML, génération des salutations." },
 ];
 
@@ -56,8 +66,8 @@ const TASKS: Array<{ title: string; steps: string[] }> = [
   {
     title: "Vérifier le rendu d'un mail avant un envoi réel",
     steps: [
-      "Ouvrir /mailing/test.",
-      "Choisir le mail (premier mail, relance 1, relance 2 ou une campagne) et un contact modèle.",
+      "Ouvrir /mailing/sequence?mail=<premier|relance1|relance2> : l'aperçu à droite montre le mail réel (choisir une école dans « Pour l'école »). Rien n'est envoyé.",
+      "Pour un envoi de test : /mailing/test?mail=<…>&contact=<companyId> (ou le bouton « M'envoyer ce mail en test »).",
       "Cliquer « Prévisualiser » : objet, salutation et texte s'affichent (rien n'est envoyé).",
       "Pour un envoi réel, utiliser uniquement l'adresse de l'utilisateur dans « Adresse de test ».",
     ],

@@ -33,9 +33,11 @@ interface Props {
   defaultTo: string;
   dryRun: boolean;
   signatureActive: boolean;
+  initialSource: SourceValue;
+  initialCompanyId: string;
 }
 
-type SourceValue = "seq:0" | "seq:1" | "seq:2" | `camp:${string}`;
+export type SourceValue = "seq:0" | "seq:1" | "seq:2" | `camp:${string}`;
 
 const GREETING_SOURCE_LABEL: Record<GreetingSource, string> = {
   override: "saisie",
@@ -50,10 +52,10 @@ const STATUS_TONE: Record<string, "published" | "failed" | "scheduled" | "draft"
   sending: "scheduled",
 };
 
-export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureActive }: Props) {
+export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureActive, initialSource, initialCompanyId }: Props) {
   const router = useRouter();
-  const [source, setSource] = React.useState<SourceValue>("seq:0");
-  const [companyId, setCompanyId] = React.useState<string>("");
+  const [source, setSource] = React.useState<SourceValue>(initialSource);
+  const [companyId, setCompanyId] = React.useState<string>(initialCompanyId);
   const [greeting, setGreeting] = React.useState("");
   const [to, setTo] = React.useState(defaultTo);
   const [subjectPrefix, setSubjectPrefix] = React.useState(true);

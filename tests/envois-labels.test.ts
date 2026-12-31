@@ -80,3 +80,28 @@ describe("navigation", () => {
     expect(guide).not.toMatch(/href: "\/mailing\/(queue|log)"/);
   });
 });
+
+describe("paramètre ?mail= et résumé du rythme", () => {
+  it("aller-retour mail ↔ step, valeurs inconnues ignorées", async () => {
+    const { stepFromMailParam, mailParamFromStep } = await import("@/modules/mailing/domain/mail-param");
+    expect(stepFromMailParam("relance2")).toBe(2);
+    expect(stepFromMailParam("x")).toBeNull();
+    expect(stepFromMailParam(undefined)).toBeNull();
+    expect([0, 1, 2].map((s) => stepFromMailParam(mailParamFromStep(s as 0 | 1 | 2)))).toEqual([0, 1, 2]);
+  });
+
+  it("résumé lisible, heures triées", async () => {
+    const { cadenceSummary } = await import("@/modules/mailing/domain/cadence");
+    expect(
+      cadenceSummary({
+        dailyCap: 15,
+        jitter: { minSeconds: 30, maxSeconds: 90 },
+        sendDays: [
+          { dayOfWeek: 4, time: "10:30" },
+          { dayOfWeek: 2, time: "10:30" },
+        ],
+        sequence: { delays: [3, 7] },
+      } as never),
+    ).toBe("15 mails max/jour · mar 10:30, jeu 10:30 · écart 30–90 s");
+  });
+});

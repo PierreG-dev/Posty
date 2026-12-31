@@ -223,4 +223,39 @@ describe("sendTestMail — pipeline réel, destinataire de test", () => {
     expect(r.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
+  it("aperçu de l'éditeur : rend le BROUILLON, pas le template enregistré", async () => {
+    const { buildTestMail } = await import("@/modules/mailing/services/test-mail");
+    const r = await buildTestMail(
+      {
+        source: { kind: "sequence", step: 1 },
+        companyId: null,
+        greeting: "Bonjour Madame Martin,",
+        subjectPrefix: false,
+        respectDryRun: false,
+        draftTemplate: { subject: "Brouillon", body: "{{GREETING}}\n\nTexte non enregistré.", blockIds: [] },
+      },
+      { twenty: null },
+    );
+    if (!r.ok) throw new Error(r.message);
+    expect(r.subject).toBe("Brouillon");
+    expect(r.body).toBe("Bonjour Madame Martin,\n\nTexte non enregistré.");
+    expect(inserted).toHaveLength(0);
+  });
+
+  it("envoi de test : un brouillon éventuel est ignoré, seul le template enregistré part", async () => {
+    const smtp = { send: vi.fn(async (_i: any) => ({ messageId: "<d@x>" })) };
+    const { sendTestMail } = await import("@/modules/mailing/services/test-mail");
+    const input = {
+      source: { kind: "sequence" as const, step: 0 as const },
+      companyId: null,
+      greeting: null,
+      to: "moi@test.fr",
+      subjectPrefix: false,
+      respectDryRun: false,
+      draftTemplate: { subject: "PIRATE", body: "pirate", blockIds: [] },
+    };
+    const r = await sendTestMail(input, { smtp, imap: null, twenty: null });
+    if (!r.ok) throw new Error(r.message);
+    expect(inserted[0].subject).toBe("Sujet step 0");
+  });
 });

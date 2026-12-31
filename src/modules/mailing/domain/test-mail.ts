@@ -27,6 +27,23 @@ export const testMailInputSchema = z.object({
 });
 export type TestMailInput = z.infer<typeof testMailInputSchema>;
 
+// Aperçu depuis l'éditeur de séquence : le mail tel qu'il est À L'ÉCRAN
+// (brouillon non enregistré), rendu pour un vrai contact avec la vraie
+// signature. Aperçu seul : jamais accepté par l'envoi de test.
+export const draftTemplateSchema = z.object({
+  subject: z.string().max(200),
+  body: z.string(),
+  blockIds: z.array(z.string()).default([]),
+});
+export type DraftTemplate = z.infer<typeof draftTemplateSchema>;
+
+export const testMailPreviewInputSchema = testMailInputSchema.extend({
+  // L'aperçu n'envoie rien : l'adresse n'est pas nécessaire.
+  to: z.string().trim().email().optional(),
+  draftTemplate: draftTemplateSchema.optional(),
+});
+export type TestMailPreviewInput = z.infer<typeof testMailPreviewInputSchema>;
+
 export type GreetingSource = "override" | "cache" | "generated" | "fallback";
 
 export const TEST_SUBJECT_PREFIX = "[TEST] ";

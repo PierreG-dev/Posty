@@ -11,10 +11,12 @@ import type { TwentyClient, TwentyCompany } from "@/modules/mailing/twenty/types
 import { composeMessage } from "@/modules/mailing/domain/signature";
 import {
   TEST_SUBJECT_PREFIX,
+  type DraftTemplate,
   type GreetingSource,
   type TestMailInput,
 } from "@/modules/mailing/domain/test-mail";
 import type { MailQueueKind, MailQueuePriority, MailQueueThreading } from "@/modules/mailing/domain/mail-queue";
+import { stepLabel } from "@/modules/mailing/domain/labels";
 import { renderSequenceMail } from "./enqueue";
 import { renderCampaignBody } from "./campaigns-render";
 import { generateGreeting, GREETING_FALLBACK } from "./greeting";
@@ -73,7 +75,7 @@ async function resolveCompany(
  * fallback.
  */
 async function resolveGreeting(
-  input: TestMailInput,
+  input: Pick<TestMailInput, "greeting">,
   company: TwentyCompany | null,
   deps: TestMailDeps,
 ): Promise<{ greeting: string; source: GreetingSource }> {
@@ -87,8 +89,11 @@ async function resolveGreeting(
     : { greeting: generated, source: "generated" };
 }
 
+/** Ce qu'il faut pour rendre un mail ; `to` ne sert qu'à l'envoi. */
+export type BuildTestMailInput = Omit<TestMailInput, "to"> & { to?: string; draftTemplate?: DraftTemplate };
+
 export async function buildTestMail(
-  input: TestMailInput,
+  input: BuildTestMailInput,
   deps: TestMailDeps = {},
 ): Promise<({ ok: true } & TestMailPreview) | BuildError> {
   const resolved = await resolveCompany(input.companyId, deps);
@@ -106,9 +111,9 @@ export async function buildTestMail(
 
   try {
     if (input.source.kind === "sequence") {
-      const template = await getTemplateByStep(input.source.step);
+      const template = input.draftTemplate ?? (await getTemplateByStep(input.source.step));
       if (!template) {
-        return { ok: false, reason: "no_template", message: `Aucun template pour le step ${input.source.step}` };
+        return { ok: false, reason: "no_template", message: `Aucun mail enregistré pour « ${stepLabel(input.source.step)} » (page Séquence)` };
       }
       const blocks = await listBlocksByIds(template.blockIds);
       const r = renderSequenceMail(
@@ -168,7 +173,8 @@ export async function sendTestMail(
   input: TestMailInput,
   deps: TestMailDeps = {},
 ): Promise<TestMailSendResult | BuildError> {
-  const built = await buildTestMail(input, deps);
+  // Jamais de brouillon à l'envoi : seul le template enregistré part.
+  const built = await buildTestMail({ ...input, draftTemplate: undefined }, deps);
   if (!built.ok) return built;
   const { ok: _ok, ...preview } = built;
 

@@ -1,20 +1,31 @@
 "use client";
 
 import * as React from "react";
-import { Button, Card, Field, Input, Label, Textarea, Alert, Badge } from "@/modules/shared/ui/primitives";
+import Link from "next/link";
+import { ArrowRight, Send } from "lucide-react";
+import { Alert, Button, Card, Field, Input, Label, Select, Textarea } from "@/modules/shared/ui/primitives";
+import { useFeedback } from "@/modules/shared/ui/feedback";
+import { cn } from "@/modules/shared/ui/cn";
 import type { MailSettings } from "@/modules/mailing/domain/mail-settings";
 import type { MailTemplate, SequenceStep } from "@/modules/mailing/domain/mail-templates";
 import type { MailBlock } from "@/modules/mailing/domain/mail-blocks";
-import { renderTemplate, renderSubject, TemplateRenderError } from "@/modules/mailing/domain/render-template";
-import { useFeedback } from "@/modules/shared/ui/feedback";
+import type { TwentyCompany } from "@/modules/mailing/twenty/types";
+import type { TestMailPreview } from "@/modules/mailing/services/test-mail";
+import { renderSubject, renderTemplate, TemplateRenderError } from "@/modules/mailing/domain/render-template";
 import { SETTING_LABEL, stepLabel } from "@/modules/mailing/domain/labels";
+import { mailParamFromStep } from "@/modules/mailing/domain/mail-param";
+import { cadenceSummary, type Cadence } from "@/modules/mailing/domain/cadence";
+import { BlocksSection } from "./blocks-section";
 
 const DAYS_FR = ["", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
+const STEPS = [0, 1, 2] as const;
+const EXAMPLE_GREETING = "Bonjour Madame Martin,";
 
 interface Props {
   initialSettings: MailSettings;
   initialTemplates: MailTemplate[];
   initialBlocks: MailBlock[];
+  initialStep: SequenceStep;
 }
 
 interface TplState {
@@ -26,389 +37,556 @@ interface TplState {
 
 function ensureThreeTemplates(list: MailTemplate[]): TplState[] {
   const byStep = new Map(list.map((t) => [t.step, t]));
-  return ([0, 1, 2] as const).map((step) => {
+  return STEPS.map((step) => {
     const t = byStep.get(step);
-    return t
-      ? { step, subject: t.subject, body: t.body, blockIds: [...t.blockIds] }
-      : { step, subject: "", body: "", blockIds: [] };
+    return t ? { step, subject: t.subject, body: t.body, blockIds: [...t.blockIds] } : { step, subject: "", body: "", blockIds: [] };
   });
 }
 
-export function SequenceEditor({ initialSettings, initialTemplates, initialBlocks }: Props) {
-  const [settings, setSettings] = React.useState<MailSettings>(initialSettings);
+function cadenceOf(s: MailSettings): Cadence {
+  return { sendDays: s.sendDays, dailyCap: s.dailyCap, jitter: s.jitter, sequence: s.sequence };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// Éditeur de la séquence : une frise (premier mail → relances, délais
+// éditables) sert de navigation ; un seul « Enregistrer » ; l'aperçu est
+// rendu par le serveur pour un vrai contact avec la vraie signature
+// (brouillon non enregistré compris). Le mail affiché est dans l'URL (?mail=).
+export function SequenceEditor({ initialSettings, initialTemplates, initialBlocks, initialStep }: Props) {
+  const { toast } = useFeedback();
+  const [cadence, setCadence] = React.useState<Cadence>(cadenceOf(initialSettings));
+  const [savedCadence, setSavedCadence] = React.useState<Cadence>(cadenceOf(initialSettings));
   const [templates, setTemplates] = React.useState<TplState[]>(ensureThreeTemplates(initialTemplates));
+  const [savedTemplates, setSavedTemplates] = React.useState<TplState[]>(ensureThreeTemplates(initialTemplates));
   const [blocks, setBlocks] = React.useState<MailBlock[]>(initialBlocks);
+  const [step, setStep] = React.useState<SequenceStep>(initialStep);
   const [busy, setBusy] = React.useState(false);
-  const [msg, setMsg] = React.useState<string | null>(null);
-  const [err, setErr] = React.useState<string | null>(null);
 
-  async function saveSettings() {
+  const cadenceDirty = !same(cadence, savedCadence);
+  const dirtySteps = STEPS.filter((s) => !same(templates[s], savedTemplates[s]));
+  const dirtyCount = dirtySteps.length + (cadenceDirty ? 1 : 0);
+
+  // Garde : quitter la page avec des modifications non enregistrées.
+  React.useEffect(() => {
+    if (dirtyCount === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirtyCount]);
+
+  React.useEffect(() => {
+    window.history.replaceState(null, "", `/mailing/sequence?mail=${mailParamFromStep(step)}`);
+  }, [step]);
+
+  async function saveAll() {
     setBusy(true);
-    setErr(null);
-    setMsg(null);
+    const errors: string[] = [];
     try {
-      const res = await fetch("/api/mailing/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sendDays: settings.sendDays,
-          dailyCap: settings.dailyCap,
-          jitter: settings.jitter,
-          sequence: settings.sequence,
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const j = (await res.json()) as { settings: MailSettings };
-      setSettings(j.settings);
-      setMsg("Réglages enregistrés");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      if (cadenceDirty) {
+        const res = await fetch("/api/mailing/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cadence),
+        });
+        const j = (await res.json().catch(() => ({}))) as { settings?: MailSettings; error?: string };
+        if (!res.ok || !j.settings) errors.push(`Rythme d'envoi : ${j.error ?? `HTTP ${res.status}`}`);
+        else {
+          setCadence(cadenceOf(j.settings));
+          setSavedCadence(cadenceOf(j.settings));
+        }
+      }
+      for (const s of dirtySteps) {
+        const t = templates[s];
+        if (!t) continue;
+        if (!t.subject.trim() || !t.body.trim()) {
+          errors.push(`${stepLabel(s)} : objet et message obligatoires`);
+          continue;
+        }
+        const res = await fetch("/api/mailing/templates", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(t),
+        });
+        if (!res.ok) {
+          const j = (await res.json().catch(() => ({}))) as { error?: string };
+          errors.push(`${stepLabel(s)} : ${j.error ?? `HTTP ${res.status}`}`);
+        } else {
+          setSavedTemplates((prev) => prev.map((x) => (x.step === s ? t : x)));
+        }
+      }
     } finally {
       setBusy(false);
     }
+    if (errors.length > 0) toast({ tone: "error", text: `Non enregistré — ${errors.join(" · ")}` });
+    else toast({ tone: "success", text: "Séquence enregistrée" });
   }
 
-  async function saveTemplate(t: TplState) {
-    setBusy(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      const res = await fetch("/api/mailing/templates", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(t),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setMsg(`« ${stepLabel(t.step)} » enregistré`);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
+  function discard() {
+    setCadence(savedCadence);
+    setTemplates(savedTemplates);
   }
+
+  const tpl = templates[step] ?? { step, subject: "", body: "", blockIds: [] };
 
   return (
-    <div className="p-8 space-y-8 max-w-5xl">
-      <header>
-        <h1 className="text-xl font-semibold">Séquence automatique</h1>
-        <p className="text-sm text-fg-muted mt-1">
-          Les 3 mails envoyés automatiquement à chaque école (premier mail puis deux relances), le délai entre eux et les
-          heures d&apos;envoi.
-        </p>
-      </header>
-
-      {msg ? <Alert tone="success">{msg}</Alert> : null}
-      {err ? <Alert tone="danger">{err}</Alert> : null}
-
-      <Card className="p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-medium">Rythme d&apos;envoi</h2>
-          <Button size="sm" variant="primary" onClick={saveSettings} disabled={busy}>
-            Enregistrer
+    <div className="p-8 space-y-6 max-w-6xl">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">Séquence automatique</h1>
+          <p className="text-sm text-fg-muted mt-1 max-w-2xl">
+            Les 3 mails envoyés automatiquement à chaque école en suivi automatique : un premier mail, puis deux relances si
+            elle ne répond pas.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {dirtyCount > 0 ? (
+            <span className="text-sm text-accent" role="status">
+              ● {dirtyCount} modification{dirtyCount > 1 ? "s" : ""} non enregistrée{dirtyCount > 1 ? "s" : ""}
+            </span>
+          ) : (
+            <span className="text-sm text-fg-muted">Tout est enregistré</span>
+          )}
+          {dirtyCount > 0 ? (
+            <Button variant="ghost" size="sm" onClick={discard} disabled={busy}>
+              Annuler les modifications
+            </Button>
+          ) : null}
+          <Button variant="primary" onClick={() => void saveAll()} disabled={busy || dirtyCount === 0}>
+            {busy ? "Enregistrement…" : "Enregistrer"}
           </Button>
         </div>
+      </header>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Field label={SETTING_LABEL.dailyCap} hint="Tous types confondus (relances, premiers mails, campagnes).">
-            <Input
-              type="number"
-              min={1}
-              max={500}
-              value={settings.dailyCap}
-              onChange={(e) => setSettings({ ...settings, dailyCap: Number(e.target.value) })}
-            />
-          </Field>
-          <Field label="Écart min. entre deux mails (s)" hint="Un délai aléatoire entre deux envois rend l'envoi plus naturel.">
-            <Input
-              type="number"
-              min={0}
-              value={settings.jitter.minSeconds}
-              onChange={(e) => setSettings({
-                ...settings,
-                jitter: { ...settings.jitter, minSeconds: Number(e.target.value) },
-              })}
-            />
-          </Field>
-          <Field label="Écart max. entre deux mails (s)">
-            <Input
-              type="number"
-              min={0}
-              value={settings.jitter.maxSeconds}
-              onChange={(e) => setSettings({
-                ...settings,
-                jitter: { ...settings.jitter, maxSeconds: Number(e.target.value) },
-              })}
-            />
-          </Field>
-        </div>
+      <Timeline
+        step={step}
+        onSelect={setStep}
+        delays={cadence.sequence.delays}
+        dirtySteps={dirtySteps}
+        onDelay={(i, v) => {
+          const delays = [...cadence.sequence.delays];
+          delays[i] = v;
+          setCadence({ ...cadence, sequence: { ...cadence.sequence, delays } });
+        }}
+      />
 
-        <Field label="Délai avant chaque relance (jours)">
-          <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
-            {settings.sequence.delays.map((d, i) => (
-              <label key={i} className="flex items-center gap-2">
-                <span>{`${stepLabel(i)} → ${stepLabel(i + 1)}`}</span>
-                <Input
-                  type="number"
-                  min={0}
-                  className="w-20"
-                  aria-label={`Jours entre « ${stepLabel(i)} » et « ${stepLabel(i + 1)} »`}
-                  value={d}
-                  onChange={(e) => {
-                    const copy = [...settings.sequence.delays];
-                    copy[i] = Number(e.target.value);
-                    setSettings({ ...settings, sequence: { ...settings.sequence, delays: copy } });
-                  }}
-                />
-                <span>j</span>
-              </label>
-            ))}
-          </div>
-        </Field>
-
-        <Field label="Heures d'envoi (jour de la semaine + heure)">
-          <div className="space-y-2">
-            {settings.sendDays.map((d, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <select
-                  aria-label={`Jour d'envoi ${i + 1}`}
-                  className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-fg"
-                  value={d.dayOfWeek}
-                  onChange={(e) => {
-                    const copy = [...settings.sendDays];
-                    copy[i] = { ...d, dayOfWeek: Number(e.target.value) };
-                    setSettings({ ...settings, sendDays: copy });
-                  }}
-                >
-                  {DAYS_FR.slice(1).map((label, idx) => (
-                    <option key={idx + 1} value={idx + 1}>{label}</option>
-                  ))}
-                </select>
-                <Input
-                  type="time"
-                  aria-label={`Heure d'envoi ${i + 1}`}
-                  value={d.time}
-                  onChange={(e) => {
-                    const copy = [...settings.sendDays];
-                    copy[i] = { ...d, time: e.target.value };
-                    setSettings({ ...settings, sendDays: copy });
-                  }}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setSettings({ ...settings, sendDays: settings.sendDays.filter((_, j) => j !== i) })}
-                  aria-label={`Retirer l'heure d'envoi ${i + 1}`}
-                >
-                  Retirer
-                </Button>
-              </div>
-            ))}
-            <Button
-              size="sm"
-              onClick={() => setSettings({ ...settings, sendDays: [...settings.sendDays, { dayOfWeek: 2, time: "10:30" }] })}
-            >
-              + Ajouter une heure d'envoi
-            </Button>
-          </div>
-        </Field>
-      </Card>
-
-      {templates.map((t) => (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <TemplateEditor
-          key={t.step}
-          tpl={t}
+          tpl={tpl}
           blocks={blocks}
-          onChange={(next) => setTemplates((prev) => prev.map((x) => (x.step === t.step ? next : x)))}
-          onSave={() => saveTemplate(t)}
-          busy={busy}
+          onChange={(next) => setTemplates((prev) => prev.map((x) => (x.step === next.step ? next : x)))}
         />
-      ))}
+        <PreviewPanel tpl={tpl} blocks={blocks} dirty={dirtySteps.includes(step)} />
+      </div>
 
-      <BlocksSection blocks={blocks} onChanged={setBlocks} />
+      <details className="rounded-lg border border-border bg-surface">
+        <summary className="cursor-pointer px-5 py-3 text-sm">
+          <span className="font-medium">Rythme d&apos;envoi</span> <span className="text-fg-muted">· {cadenceSummary(cadence)}</span>
+          {cadenceDirty ? <span className="text-accent"> · modifié</span> : null}
+        </summary>
+        <div className="border-t border-border p-5">
+          <CadenceEditor cadence={cadence} onChange={setCadence} />
+        </div>
+      </details>
+
+      <details className="rounded-lg border border-border bg-surface">
+        <summary className="cursor-pointer px-5 py-3 text-sm">
+          <span className="font-medium">Blocs réutilisables</span> <span className="text-fg-muted">({blocks.length})</span>
+        </summary>
+        <div className="border-t border-border p-5">
+          <BlocksSection blocks={blocks} onChanged={setBlocks} />
+        </div>
+      </details>
     </div>
   );
 }
 
-function TemplateEditor({
-  tpl,
-  blocks,
-  onChange,
-  onSave,
-  busy,
+function Timeline({
+  step,
+  onSelect,
+  delays,
+  dirtySteps,
+  onDelay,
 }: {
-  tpl: TplState;
-  blocks: MailBlock[];
-  onChange: (next: TplState) => void;
-  onSave: () => void;
-  busy: boolean;
+  step: SequenceStep;
+  onSelect: (s: SequenceStep) => void;
+  delays: number[];
+  dirtySteps: SequenceStep[];
+  onDelay: (i: number, v: number) => void;
 }) {
-  const preview = React.useMemo(() => {
-    try {
-      const usedBlocks = blocks.filter((b) => tpl.blockIds.includes(b._id));
-      const subject = renderSubject(tpl.subject, { greeting: "Bonjour l'équipe d'ExempleCorp," });
-      const body = renderTemplate(tpl.body, { greeting: "Bonjour l'équipe d'ExempleCorp," }, usedBlocks);
-      return { subject, body, error: null as string | null };
-    } catch (e) {
-      return {
-        subject: "",
-        body: "",
-        error: e instanceof TemplateRenderError ? e.message : String(e),
-      };
-    }
-  }, [tpl, blocks]);
+  return (
+    <nav aria-label="Mails de la séquence" className="flex flex-wrap items-center gap-2">
+      {STEPS.map((s) => (
+        <React.Fragment key={s}>
+          {s > 0 ? (
+            <label className="flex items-center gap-1.5 text-xs text-fg-muted">
+              <ArrowRight size={14} strokeWidth={1.5} aria-hidden />
+              <Input
+                type="number"
+                min={0}
+                className="w-16 py-1 text-center"
+                aria-label={`Jours entre « ${stepLabel(s - 1)} » et « ${stepLabel(s)} »`}
+                value={delays[s - 1] ?? 0}
+                onChange={(e) => onDelay(s - 1, Number(e.target.value))}
+              />
+              jours
+              <ArrowRight size={14} strokeWidth={1.5} aria-hidden />
+            </label>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => onSelect(s)}
+            aria-current={s === step ? "step" : undefined}
+            className={cn(
+              "rounded-md border px-4 py-2 text-sm transition-colors",
+              s === step ? "border-accent bg-accent/15 text-fg font-medium" : "border-border bg-surface text-fg-muted hover:text-fg",
+            )}
+          >
+            {stepLabel(s)}
+            {dirtySteps.includes(s) ? (
+              <span className="text-accent" aria-label="(modifié)">
+                {" "}
+                ●
+              </span>
+            ) : null}
+          </button>
+        </React.Fragment>
+      ))}
+    </nav>
+  );
+}
 
-  const label = stepLabel(tpl.step);
+function TemplateEditor({ tpl, blocks, onChange }: { tpl: TplState; blocks: MailBlock[]; onChange: (next: TplState) => void }) {
+  const bodyRef = React.useRef<HTMLTextAreaElement>(null);
+
+  // Insère au curseur (ou à la fin) et replace le curseur après le texte.
+  function insert(text: string) {
+    const el = bodyRef.current;
+    const start = el?.selectionStart ?? tpl.body.length;
+    const end = el?.selectionEnd ?? tpl.body.length;
+    onChange({ ...tpl, body: tpl.body.slice(0, start) + text + tpl.body.slice(end) });
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start + text.length, start + text.length);
+    });
+  }
 
   return (
     <Card className="p-5 space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h2 className="font-medium">{label}</h2>
-        </div>
-        <Button size="sm" variant="primary" onClick={onSave} disabled={busy}>
-          Enregistrer ce mail
-        </Button>
+      <div>
+        <h2 className="font-medium">{stepLabel(tpl.step)}</h2>
+        {tpl.step > 0 ? (
+          <p className="text-xs text-fg-muted mt-1">
+            Envoyé dans le même fil que le mail précédent, seulement si l&apos;école n&apos;a pas répondu.
+          </p>
+        ) : null}
       </div>
 
       <Field label="Objet">
         <Input value={tpl.subject} onChange={(e) => onChange({ ...tpl, subject: e.target.value })} />
       </Field>
 
-      <Field label="Message" hint="{{GREETING}} est remplacé par la salutation du contact ; {{BLOCK:nom}} insère un bloc réutilisable.">
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor={`body-${tpl.step}`} className="mb-0">
+            Message
+          </Label>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-fg-muted">Insérer :</span>
+            <Button size="sm" type="button" onClick={() => insert("{{GREETING}}")}>
+              Salutation
+            </Button>
+            {blocks.length > 0 ? (
+              <Select
+                aria-label="Insérer un bloc dans le message"
+                className="w-40 py-1 text-xs"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) insert(`{{BLOCK:${e.target.value}}}`);
+                }}
+              >
+                <option value="">Bloc…</option>
+                {blocks.map((b) => (
+                  <option key={b._id} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+          </div>
+        </div>
         <Textarea
-          rows={10}
+          id={`body-${tpl.step}`}
+          ref={bodyRef}
+          rows={14}
           value={tpl.body}
           onChange={(e) => onChange({ ...tpl, body: e.target.value })}
           className="font-mono text-xs"
+          aria-describedby={`body-hint-${tpl.step}`}
         />
-      </Field>
+        <p id={`body-hint-${tpl.step}`} className="text-xs text-fg-muted">
+          <span className="font-mono">{"{{GREETING}}"}</span> devient la salutation de l&apos;école (« {EXAMPLE_GREETING} »). La
+          signature est ajoutée automatiquement à l&apos;envoi.
+        </p>
+      </div>
 
       <Field label="Blocs ajoutés à la fin du message">
         <div className="flex flex-wrap gap-2">
-          {blocks.length === 0 ? (
-            <p className="text-xs text-fg-muted">Aucun bloc — crée-en un plus bas.</p>
-          ) : null}
+          {blocks.length === 0 ? <p className="text-xs text-fg-muted">Aucun bloc — crée-en un dans « Blocs réutilisables ».</p> : null}
           {blocks.map((b) => {
             const active = tpl.blockIds.includes(b._id);
             return (
               <button
                 key={b._id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   const next = active ? tpl.blockIds.filter((id) => id !== b._id) : [...tpl.blockIds, b._id];
                   onChange({ ...tpl, blockIds: next });
                 }}
-                className={
-                  "text-xs px-2 py-1 rounded border " +
-                  (active ? "bg-accent/15 text-accent border-accent/30" : "bg-surface-2 text-fg-muted border-border")
-                }
+                className={cn(
+                  "text-xs px-2 py-1 rounded border",
+                  active ? "bg-accent/15 text-accent border-accent/30" : "bg-surface-2 text-fg-muted border-border",
+                )}
               >
+                {active ? "✓ " : ""}
                 {b.name}
               </button>
             );
           })}
         </div>
       </Field>
+    </Card>
+  );
+}
 
-      <div>
-        <Label>Aperçu (avec une salutation d&apos;exemple)</Label>
-        {preview.error ? (
-          <Alert tone="danger">{preview.error}</Alert>
-        ) : (
-          <div className="rounded-md border border-border bg-bg p-4 space-y-2">
-            <div className="text-xs font-mono text-fg-muted">Sujet : {preview.subject}</div>
-            <pre className="text-xs whitespace-pre-wrap font-sans">{preview.body}</pre>
+type ContactLite = Pick<TwentyCompany, "id" | "name">;
+
+function PreviewPanel({ tpl, blocks, dirty }: { tpl: TplState; blocks: MailBlock[]; dirty: boolean }) {
+  const [contacts, setContacts] = React.useState<ContactLite[] | null>(null);
+  const [companyId, setCompanyId] = React.useState("");
+  const [preview, setPreview] = React.useState<TestMailPreview | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    fetch("/api/mailing/contacts?limit=500&status=PROSPECT")
+      .then(async (r) => {
+        const j = (await r.json().catch(() => ({}))) as { contacts?: ContactLite[] };
+        if (!cancelled) setContacts((j.contacts ?? []).map((c) => ({ id: c.id, name: c.name })));
+      })
+      .catch(() => {
+        if (!cancelled) setContacts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Rendu local immédiat (salutation d'exemple, sans signature) : retour
+  // instantané pendant la frappe, et repli si le serveur ne répond pas.
+  const local = React.useMemo(() => {
+    try {
+      const used = blocks.filter((b) => tpl.blockIds.includes(b._id));
+      return {
+        subject: renderSubject(tpl.subject, { greeting: EXAMPLE_GREETING }),
+        body: renderTemplate(tpl.body, { greeting: EXAMPLE_GREETING }, used),
+        error: null as string | null,
+      };
+    } catch (e) {
+      return { subject: "", body: "", error: e instanceof TemplateRenderError ? e.message : String(e) };
+    }
+  }, [tpl, blocks]);
+
+  // Rendu serveur (vrai contact + vraie signature), après une pause de frappe.
+  React.useEffect(() => {
+    if (local.error || !tpl.body.trim()) {
+      setPreview(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      setLoading(true);
+      fetch("/api/mailing/test/preview", {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: { kind: "sequence", step: tpl.step },
+          companyId: companyId || null,
+          greeting: companyId ? null : EXAMPLE_GREETING,
+          subjectPrefix: false,
+          draftTemplate: { subject: tpl.subject, body: tpl.body, blockIds: tpl.blockIds },
+        }),
+      })
+        .then(async (r) => {
+          const j = (await r.json().catch(() => ({}))) as Partial<TestMailPreview> & { ok?: boolean; error?: string };
+          if (!r.ok || !j.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+          setPreview(j as TestMailPreview);
+          setError(null);
+        })
+        .catch((e: unknown) => {
+          if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setLoading(false);
+        });
+    }, 600);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [tpl, companyId, local.error]);
+
+  const testHref = `/mailing/test?mail=${mailParamFromStep(tpl.step)}${companyId ? `&contact=${encodeURIComponent(companyId)}` : ""}`;
+
+  return (
+    <Card className="p-5 space-y-3 lg:sticky lg:top-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">Aperçu</h2>
+        {loading ? <span className="text-xs text-fg-muted">mise à jour…</span> : null}
+      </div>
+      <Field label="Pour l'école" hint="Salutation et fil de discussion de cette école. Sans école : salutation d'exemple.">
+        <Select value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={!contacts}>
+          <option value="">— Exemple ({EXAMPLE_GREETING}) —</option>
+          {(contacts ?? []).slice(0, 300).map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
+      {local.error ? (
+        <Alert tone="danger">{local.error}</Alert>
+      ) : (
+        <>
+          <div className="text-sm">
+            <span className="text-fg-muted text-xs">Objet : </span>
+            <span className="font-medium">{preview?.subject ?? local.subject}</span>
           </div>
+          {error ? <Alert tone="warning">Aperçu complet indisponible ({error}) — aperçu simplifié ci-dessous.</Alert> : null}
+          {preview?.html ? (
+            <iframe
+              title={`Aperçu de « ${stepLabel(tpl.step)} »`}
+              sandbox=""
+              srcDoc={preview.html}
+              className="w-full h-[28rem] rounded-md border border-border bg-fg"
+            />
+          ) : (
+            <pre className="text-xs whitespace-pre-wrap font-sans rounded-md border border-border bg-bg p-4 max-h-[28rem] overflow-y-auto">
+              {preview?.text ?? local.body}
+            </pre>
+          )}
+          {preview ? (
+            <p className="text-[11px] text-fg-muted">
+              Salutation : <span className="font-mono">{preview.greeting}</span>
+              {preview.html ? " · signature HTML incluse" : " · texte brut"}
+            </p>
+          ) : null}
+        </>
+      )}
+
+      <div className="pt-2 border-t border-border">
+        {dirty ? (
+          <p className="text-xs text-fg-muted">Enregistre ce mail pour pouvoir te l&apos;envoyer en test.</p>
+        ) : (
+          <Link href={testHref}>
+            <Button size="sm">
+              <Send size={14} strokeWidth={1.5} />
+              M&apos;envoyer ce mail en test
+            </Button>
+          </Link>
         )}
       </div>
     </Card>
   );
 }
 
-function BlocksSection({ blocks, onChanged }: { blocks: MailBlock[]; onChanged: (b: MailBlock[]) => void }) {
-  const { confirm, toast } = useFeedback();
-  const [name, setName] = React.useState("");
-  const [content, setContent] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  const [err, setErr] = React.useState<string | null>(null);
-
-  async function refresh() {
-    const r = await fetch("/api/mailing/blocks");
-    if (r.ok) {
-      const j = (await r.json()) as { blocks: MailBlock[] };
-      onChanged(j.blocks);
-    }
-  }
-
-  async function create() {
-    setBusy(true);
-    setErr(null);
-    try {
-      const r = await fetch("/api/mailing/blocks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, kind: "custom", content }),
-      });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setName("");
-      setContent("");
-      await refresh();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove(id: string) {
-    const ok = await confirm({
-      title: "Supprimer ce bloc ?",
-      message: "Les templates qui le référencent ne pourront plus être rendus tant qu'ils ne sont pas corrigés.",
-      confirmLabel: "Supprimer",
-      danger: true,
-    });
-    if (!ok) return;
-    const r = await fetch(`/api/mailing/blocks/${id}`, { method: "DELETE" });
-    if (!r.ok) {
-      toast({ tone: "error", text: `Suppression impossible (HTTP ${r.status})` });
-      return;
-    }
-    toast({ tone: "success", text: "Bloc supprimé" });
-    await refresh();
-  }
-
+function CadenceEditor({ cadence, onChange }: { cadence: Cadence; onChange: (c: Cadence) => void }) {
   return (
-    <Card className="p-5 space-y-4">
-      <h2 className="font-medium">Blocs réutilisables</h2>
-      {err ? <Alert tone="danger">{err}</Alert> : null}
-      <div className="space-y-2">
-        {blocks.map((b) => (
-          <div key={b._id} className="flex items-start gap-3 border border-border rounded-md p-3">
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-mono">
-                {b.name} <Badge tone="neutral">{b.kind}</Badge>
-              </div>
-              <pre className="text-xs text-fg-muted whitespace-pre-wrap mt-1">{b.content}</pre>
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Field label={SETTING_LABEL.dailyCap} hint="Tous types confondus. Les relances passent en priorité, puis les premiers mails, puis les campagnes.">
+          <Input
+            type="number"
+            min={1}
+            max={500}
+            value={cadence.dailyCap}
+            onChange={(e) => onChange({ ...cadence, dailyCap: Number(e.target.value) })}
+          />
+        </Field>
+        <Field label="Écart min. entre deux mails (s)" hint="Un délai aléatoire entre deux envois rend l'envoi plus naturel.">
+          <Input
+            type="number"
+            min={0}
+            value={cadence.jitter.minSeconds}
+            onChange={(e) => onChange({ ...cadence, jitter: { ...cadence.jitter, minSeconds: Number(e.target.value) } })}
+          />
+        </Field>
+        <Field label="Écart max. entre deux mails (s)">
+          <Input
+            type="number"
+            min={0}
+            value={cadence.jitter.maxSeconds}
+            onChange={(e) => onChange({ ...cadence, jitter: { ...cadence.jitter, maxSeconds: Number(e.target.value) } })}
+          />
+        </Field>
+      </div>
+
+      <Field
+        label="Heures d'envoi (jour de la semaine + heure)"
+        hint="Les mails programmés partent à ces moments-là. Les délais des relances se règlent sur la frise en haut."
+      >
+        <div className="space-y-2">
+          {cadence.sendDays.map((d, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <select
+                aria-label={`Jour d'envoi ${i + 1}`}
+                className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-fg"
+                value={d.dayOfWeek}
+                onChange={(e) => {
+                  const copy = [...cadence.sendDays];
+                  copy[i] = { ...d, dayOfWeek: Number(e.target.value) };
+                  onChange({ ...cadence, sendDays: copy });
+                }}
+              >
+                {DAYS_FR.slice(1).map((label, idx) => (
+                  <option key={idx + 1} value={idx + 1}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <Input
+                type="time"
+                aria-label={`Heure d'envoi ${i + 1}`}
+                className="w-32"
+                value={d.time}
+                onChange={(e) => {
+                  const copy = [...cadence.sendDays];
+                  copy[i] = { ...d, time: e.target.value };
+                  onChange({ ...cadence, sendDays: copy });
+                }}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Retirer l'heure d'envoi ${i + 1}`}
+                onClick={() => onChange({ ...cadence, sendDays: cadence.sendDays.filter((_, j) => j !== i) })}
+              >
+                Retirer
+              </Button>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => remove(b._id)}>
-              Suppr.
-            </Button>
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-border">
-        <Field label="Nom du bloc" className="md:col-span-1">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="signature" />
-        </Field>
-        <Field label="Contenu" className="md:col-span-2">
-          <Textarea rows={4} value={content} onChange={(e) => setContent(e.target.value)} />
-        </Field>
-      </div>
-      <div>
-        <Button variant="primary" onClick={create} disabled={busy || !name.trim() || !content.trim()}>
-          + Créer un bloc
-        </Button>
-      </div>
-    </Card>
+          ))}
+          <Button size="sm" onClick={() => onChange({ ...cadence, sendDays: [...cadence.sendDays, { dayOfWeek: 2, time: "10:30" }] })}>
+            + Ajouter une heure d&apos;envoi
+          </Button>
+        </div>
+      </Field>
+    </div>
   );
 }
