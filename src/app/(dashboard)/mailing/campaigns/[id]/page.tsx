@@ -5,6 +5,8 @@ import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-re
 import { CampaignComposer } from "@/modules/mailing/ui/campaign-composer";
 import { CampaignTracker } from "@/modules/mailing/ui/campaign-tracker";
 
+export const metadata = { title: "Campagne" };
+
 export const dynamic = "force-dynamic";
 
 export default async function CampaignDetailPage({

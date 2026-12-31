@@ -5,6 +5,8 @@ import { formatParis } from "@/modules/shared/luxon";
 import { listLogs } from "@/modules/mailing/repositories/mail-log-repo";
 import { listCampaigns } from "@/modules/mailing/repositories/campaigns-repo";
 
+export const metadata = { title: "Journal des envois" };
+
 export const dynamic = "force-dynamic";
 
 // Journal des envois (mail_log) : ce qui est RÉELLEMENT parti. La file
@@ -62,8 +64,8 @@ export default async function MailingLogPage({ searchParams }: { searchParams: P
       </header>
 
       <form method="get" className="flex flex-wrap items-center gap-3">
-        <Input name="q" defaultValue={sp.q ?? ""} placeholder="Email ou sujet…" className="max-w-xs" />
-        <Select name="kind" defaultValue={sp.kind ?? ""} className="w-48">
+        <Input name="q" aria-label="Rechercher par email ou sujet" defaultValue={sp.q ?? ""} placeholder="Email ou sujet…" className="max-w-xs" />
+        <Select name="kind" aria-label="Type d'envoi" defaultValue={sp.kind ?? ""} className="w-48">
           <option value="">Tous les envois</option>
           <option value="sequence">Séquence (tous steps)</option>
           <option value="seq0">Step 0 — premier contact</option>

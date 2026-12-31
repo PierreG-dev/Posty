@@ -44,6 +44,12 @@ Le module LinkedIn a été retiré au lot 13. Ses collections Mongo (`posts`, `t
 - Typo : Geist Sans (UI) + JetBrains Mono (données, horodatages, identifiants). **La distinction sans/mono porte du sens.**
 - Icônes : lucide-react uniquement, stroke 1.5.
 - Feedback : `useFeedback()` (`shared/ui/feedback.tsx`) pour les confirmations et les toasts. **Jamais `alert()` ni `confirm()` natifs.**
+- **Utilisable par un agent navigateur** (Claude in Chrome / Cowork) :
+  - chaque contrôle a un nom accessible (`Field` relie label et input, `aria-label` sur les icônes et les recherches) ;
+  - chaque page a un `metadata.title` ;
+  - l'état filtrable est dans l'URL ;
+  - les erreurs restent affichées.
+  - `/mailing/guide` documente les pages, les paramètres d'URL et les actions interdites sans accord. **Le tenir à jour** quand une page ou un paramètre change.
 - Navigation : les entrées de la sidebar sont dans `mailing/ui/nav.tsx`, les compteurs sont calculés dans `app/(dashboard)/layout.tsx`.
 
 ## Fuseau horaire — règle dure

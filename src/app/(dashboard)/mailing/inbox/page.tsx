@@ -4,6 +4,8 @@ import { Alert, Badge, Card } from "@/modules/shared/ui/primitives";
 import { loadInbox, type InboxRow } from "@/modules/mailing/services/contact-actions";
 import { ContactActionButtons, type ContactAction } from "@/modules/mailing/ui/contact-action-buttons";
 
+export const metadata = { title: "Boîte — actions à traiter" };
+
 export const dynamic = "force-dynamic";
 
 // §8.2 CDC-02 — ce qui demande une action humaine : réponses à traiter en
@@ -110,6 +112,7 @@ function ContactCard({
                 rel="noreferrer"
                 className="text-fg-muted hover:text-accent"
                 title="Ouvrir dans Twenty"
+                aria-label={`Ouvrir ${row.name} dans Twenty`}
               >
                 <ExternalLink size={14} strokeWidth={1.5} />
               </a>

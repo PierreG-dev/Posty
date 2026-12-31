@@ -4,10 +4,18 @@ import { listMetaByIds } from "@/modules/mailing/repositories/company-meta-repo"
 import { listQueue } from "@/modules/mailing/repositories/mail-queue-repo";
 import { twentyCompanyUrl } from "@/modules/mailing/services/contact-actions";
 import { ContactsList, type ContactRow } from "@/modules/mailing/ui/contacts-list";
+import { parseContactFilters } from "@/modules/mailing/domain/contact-filters";
+
+export const metadata = { title: "Contacts" };
 
 export const dynamic = "force-dynamic";
 
-export default async function ContactsPage() {
+export default async function ContactsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  const filters = parseContactFilters(await searchParams);
   const client = twentyFromEnv();
   if (!client) {
     return (
@@ -47,5 +55,5 @@ export default async function ContactsPage() {
     queued: queuedBy.get(c.id) ?? null,
     twentyUrl: twentyCompanyUrl(c.id),
   }));
-  return <ContactsList initial={rows} truncated={truncated} />;
+  return <ContactsList initial={rows} truncated={truncated} initialFilters={filters} />;
 }

@@ -9,6 +9,7 @@ import type { TwentyCompany, CompanyStatus } from "@/modules/mailing/twenty/type
 import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
 import type { TimelineEvent } from "@/modules/mailing/services/contact-timeline";
 import { ContactActionButtons } from "./contact-action-buttons";
+import type { ContactFilters, StateFilter } from "@/modules/mailing/domain/contact-filters";
 
 export type ContactRow = TwentyCompany & {
   meta: CompanyMeta | null;
@@ -17,15 +18,31 @@ export type ContactRow = TwentyCompany & {
   twentyUrl: string | null;
 };
 
-type StateFilter = "ALL" | "AUTO" | "MANUAL" | "PAUSED" | "BOUNCE" | "QUEUED";
-
 const PAGE = 100;
 
-export function ContactsList({ initial, truncated }: { initial: ContactRow[]; truncated: boolean }) {
+export function ContactsList({
+  initial,
+  truncated,
+  initialFilters,
+}: {
+  initial: ContactRow[];
+  truncated: boolean;
+  initialFilters: ContactFilters;
+}) {
   const [rows, setRows] = React.useState<ContactRow[]>(initial);
-  const [statusFilter, setStatusFilter] = React.useState<CompanyStatus | "ALL">("ALL");
-  const [stateFilter, setStateFilter] = React.useState<StateFilter>("ALL");
-  const [q, setQ] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<CompanyStatus | "ALL">(initialFilters.status);
+  const [stateFilter, setStateFilter] = React.useState<StateFilter>(initialFilters.state);
+  const [q, setQ] = React.useState(initialFilters.q);
+
+  // Reflète les filtres dans l'URL sans recharger la page.
+  React.useEffect(() => {
+    const p = new URLSearchParams();
+    if (q.trim()) p.set("q", q.trim());
+    if (statusFilter !== "ALL") p.set("statut", statusFilter);
+    if (stateFilter !== "ALL") p.set("etat", stateFilter);
+    const s = p.toString();
+    window.history.replaceState(null, "", s ? `/mailing/contacts?${s}` : "/mailing/contacts");
+  }, [q, statusFilter, stateFilter]);
   const [shown, setShown] = React.useState(PAGE);
 
   // La liste vient du serveur : on la resynchronise après router.refresh().
@@ -68,18 +85,20 @@ export function ContactsList({ initial, truncated }: { initial: ContactRow[]; tr
 
       <div className="flex flex-wrap items-center gap-3">
         <Input
+          type="search"
+          aria-label="Rechercher un contact par nom ou email"
           placeholder="Nom ou email…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="max-w-xs"
         />
-        <Select className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as CompanyStatus | "ALL")}>
+        <Select aria-label="Filtrer par statut Twenty" className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as CompanyStatus | "ALL")}>
           <option value="ALL">Tous statuts</option>
           <option value="PROSPECT">PROSPECT</option>
           <option value="CLIENT">CLIENT</option>
           <option value="PARTENAIRE">PARTENAIRE</option>
         </Select>
-        <Select className="w-52" value={stateFilter} onChange={(e) => setStateFilter(e.target.value as StateFilter)}>
+        <Select aria-label="Filtrer par état" className="w-52" value={stateFilter} onChange={(e) => setStateFilter(e.target.value as StateFilter)}>
           <option value="ALL">Tous états</option>
           <option value="AUTO">Séquence auto</option>
           <option value="MANUAL">Gestion manuelle</option>
@@ -167,14 +186,14 @@ function ContactRowView({
   return (
     <div className="p-4 space-y-3">
       <div className="flex items-start gap-4">
-        <button type="button" onClick={() => void toggleOpen()} className="mt-0.5 text-fg-muted hover:text-fg" aria-expanded={open} aria-label="Historique">
+        <button type="button" onClick={() => void toggleOpen()} className="mt-0.5 text-fg-muted hover:text-fg" aria-expanded={open} aria-label={`${open ? "Masquer" : "Afficher"} l'historique de ${row.name}`}>
           {open ? <ChevronDown size={16} strokeWidth={1.5} /> : <ChevronRight size={16} strokeWidth={1.5} />}
         </button>
         <div className="w-72 min-w-0 shrink-0">
           <div className="flex items-center gap-1.5">
             <span className="text-sm font-medium truncate">{row.name}</span>
             {row.twentyUrl ? (
-              <a href={row.twentyUrl} target="_blank" rel="noreferrer" className="text-fg-muted hover:text-accent" title="Ouvrir dans Twenty">
+              <a href={row.twentyUrl} target="_blank" rel="noreferrer" className="text-fg-muted hover:text-accent" title="Ouvrir dans Twenty" aria-label={`Ouvrir ${row.name} dans Twenty`}>
                 <ExternalLink size={13} strokeWidth={1.5} />
               </a>
             ) : null}
@@ -194,11 +213,11 @@ function ContactRowView({
 
         <div className="flex-1 min-w-0">
           <div className="flex gap-2">
-            <Input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Salutation (pas encore générée)" />
+            <Input aria-label={`Salutation de ${row.name}`} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Salutation (pas encore générée)" />
             <Button size="sm" variant="primary" disabled={busy || !dirty || !greeting.trim()} onClick={() => void greetingCall("PUT")}>
               Enregistrer
             </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void greetingCall("POST")} title="Régénérer via l'IA">
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void greetingCall("POST")} title="Régénérer via l'IA" aria-label={`Régénérer la salutation de ${row.name} via l'IA`}>
               <RefreshCw size={14} strokeWidth={1.5} />
             </Button>
           </div>

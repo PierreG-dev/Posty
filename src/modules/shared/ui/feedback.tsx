@@ -41,7 +41,9 @@ export function useFeedback(): FeedbackApi {
   return ctx;
 }
 
-const TOAST_MS = 5000;
+// Les erreurs restent jusqu'à fermeture : un humain distrait ou un agent
+// navigateur qui lit la page après coup ne doit pas les manquer.
+const TOAST_MS = 8000;
 
 export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   const [pending, setPending] = React.useState<null | (ConfirmOptions & { resolve: (v: boolean) => void })>(null);
@@ -59,7 +61,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     ({ tone = "info", text }: { tone?: ToastTone; text: string }) => {
       const id = nextId.current++;
       setToasts((ts) => [...ts.slice(-3), { id, tone, text }]);
-      window.setTimeout(() => dismiss(id), TOAST_MS);
+      if (tone !== "error") window.setTimeout(() => dismiss(id), TOAST_MS);
     },
     [dismiss],
   );
@@ -98,10 +100,12 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
         {pending?.message ? <div className="text-sm text-fg-muted">{pending.message}</div> : null}
       </Dialog>
 
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80" aria-live="polite">
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80" aria-live="polite" aria-label="Notifications">
         {toasts.map((t) => (
           <div
             key={t.id}
+            role={t.tone === "error" ? "alert" : "status"}
+            data-tone={t.tone}
             className={cn(
               "flex items-start gap-2 rounded-md border px-3 py-2 text-sm shadow-lg bg-surface",
               t.tone === "success" && "border-published/40 text-published",
@@ -117,7 +121,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               <Info size={16} strokeWidth={1.5} className="shrink-0 mt-0.5" />
             )}
             <span className="flex-1 break-words">{t.text}</span>
-            <button type="button" onClick={() => dismiss(t.id)} className="text-fg-muted hover:text-fg" aria-label="Fermer">
+            <button type="button" onClick={() => dismiss(t.id)} className="text-fg-muted hover:text-fg" aria-label="Fermer la notification">
               <X size={14} strokeWidth={1.5} />
             </button>
           </div>

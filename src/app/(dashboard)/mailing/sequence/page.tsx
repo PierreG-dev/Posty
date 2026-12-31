@@ -3,6 +3,8 @@ import { listTemplates } from "@/modules/mailing/repositories/mail-templates-rep
 import { listBlocks } from "@/modules/mailing/repositories/mail-blocks-repo";
 import { SequenceEditor } from "@/modules/mailing/ui/sequence-editor";
 
+export const metadata = { title: "Séquence" };
+
 export const dynamic = "force-dynamic";
 
 export default async function SequencePage() {

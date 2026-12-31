@@ -74,6 +74,13 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   );
 }
 
+const LABELABLE = new Set<unknown>([Input, Textarea, Select, "input", "select", "textarea"]);
+
+/**
+ * Champ libellé. Le <label> est RELIÉ au contrôle (htmlFor/id) et l'aide ou
+ * l'erreur via aria-describedby : lecteurs d'écran et agents navigateur
+ * (Claude in Chrome) voient « Host », pas une textbox anonyme.
+ */
 export function Field({
   label,
   hint,
@@ -87,12 +94,36 @@ export function Field({
   children: React.ReactNode;
   className?: string;
 }) {
+  const autoId = React.useId();
+  // On ne relie le libellé qu'à un vrai contrôle (pas à un groupe <div>).
+  const only =
+    React.Children.count(children) === 1 && React.isValidElement(children) && LABELABLE.has(children.type)
+      ? children
+      : null;
+  const childProps = (only?.props ?? {}) as { id?: string; "aria-describedby"?: string };
+  const controlId = childProps.id ?? `${autoId}-control`;
+  const descId = hint || error ? `${autoId}-desc` : undefined;
+  const control = only
+    ? React.cloneElement(only as React.ReactElement<Record<string, unknown>>, {
+        id: controlId,
+        "aria-describedby": [childProps["aria-describedby"], descId].filter(Boolean).join(" ") || undefined,
+        "aria-invalid": error ? true : undefined,
+      })
+    : children;
   return (
     <div className={cn("space-y-1", className)}>
-      {label ? <Label>{label}</Label> : null}
-      {children}
-      {hint && !error ? <p className="text-xs text-fg-muted">{hint}</p> : null}
-      {error ? <p className="text-xs text-failed">{error}</p> : null}
+      {label ? <Label htmlFor={only ? controlId : undefined}>{label}</Label> : null}
+      {control}
+      {hint && !error ? (
+        <p id={descId} className="text-xs text-fg-muted">
+          {hint}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={descId} className="text-xs text-failed" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -157,13 +188,15 @@ export function Tabs<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center gap-1 border-b border-border", className)}>
+    <div role="tablist" className={cn("flex items-center gap-1 border-b border-border", className)}>
       {tabs.map((t) => {
         const active = t.value === value;
         return (
           <button
             key={t.value}
             type="button"
+            role="tab"
+            aria-selected={active}
             disabled={t.disabled}
             onClick={() => !t.disabled && onChange(t.value)}
             className={cn(

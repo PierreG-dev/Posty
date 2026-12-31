@@ -12,6 +12,8 @@ export interface SidebarItem {
   exact?: boolean;
   badge?: number;
   badgeTone?: "accent" | "failed";
+  /** Lu par les lecteurs d'écran / agents à la place du nombre seul. */
+  badgeLabel?: string;
 }
 
 function isActive(pathname: string, item: SidebarItem): boolean {
@@ -39,6 +41,7 @@ export function SidebarNav({ items }: { items: SidebarItem[] }) {
             <span className="flex-1 truncate">{it.label}</span>
             {it.badge ? (
               <span
+                aria-label={it.badgeLabel ? `${it.badge} ${it.badgeLabel}` : undefined}
                 className={cn(
                   "min-w-5 rounded-full px-1.5 text-center font-mono text-[10px] leading-5",
                   it.badgeTone === "failed" ? "bg-failed/20 text-failed" : "bg-accent/20 text-accent",

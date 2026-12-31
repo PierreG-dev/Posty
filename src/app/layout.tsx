@@ -13,7 +13,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Posty",
+  title: { default: "Posty", template: "%s · Posty" },
   description: "Prospection email automatisée — séquence, campagnes, suivi des réponses.",
 };
 

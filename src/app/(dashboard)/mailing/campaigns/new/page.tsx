@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { createCampaign } from "@/modules/mailing/repositories/campaigns-repo";
 import { formatParis } from "@/modules/shared/luxon";
 
+export const metadata = { title: "Nouvelle campagne" };
+
 export const dynamic = "force-dynamic";
 
 // Page « nouvelle campagne » = crée un brouillon vide puis redirige sur

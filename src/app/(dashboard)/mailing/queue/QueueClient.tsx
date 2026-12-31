@@ -150,7 +150,7 @@ export function QueueClient({ entries, status, q, counts, page, pages, total }: 
             router.push(href(status, search.trim()));
           }}
         >
-          <Input value={search} onChange={(ev) => setSearch(ev.target.value)} placeholder="Nom, email, sujet…" className="w-64" />
+          <Input type="search" aria-label="Rechercher dans la file (nom, email, sujet), puis Entrée" value={search} onChange={(ev) => setSearch(ev.target.value)} placeholder="Nom, email, sujet…" className="w-64" />
         </form>
       </header>
 
@@ -181,6 +181,7 @@ export function QueueClient({ entries, status, q, counts, page, pages, total }: 
                     onClick={() => toggle(e._id)}
                     className="flex items-center gap-2 min-w-0 text-left"
                     aria-expanded={expanded}
+                    aria-label={`${expanded ? "Replier" : "Déplier"} le mail pour ${e.snapshot.name} (${e.status})`}
                   >
                     {expanded ? (
                       <ChevronDown size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />

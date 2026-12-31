@@ -191,12 +191,14 @@ export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureAc
             </p>
             {contactsError ? <Alert tone="warning">Contacts Twenty indisponibles : {contactsError}</Alert> : null}
             <Input
+              type="search"
+              aria-label="Rechercher le contact modèle"
               placeholder={contacts ? `Rechercher parmi ${contacts.length} contacts…` : "Chargement des contacts…"}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               disabled={!contacts}
             />
-            <Select value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={!contacts}>
+            <Select aria-label="Contact modèle" value={companyId} onChange={(e) => setCompanyId(e.target.value)} disabled={!contacts}>
               <option value="">— Aucun contact (salutation saisie ou « Bonjour, ») —</option>
               {filteredContacts.map((c) => (
                 <option key={c.id} value={c.id}>

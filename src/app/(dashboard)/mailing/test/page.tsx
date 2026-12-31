@@ -3,6 +3,8 @@ import { listQueue } from "@/modules/mailing/repositories/mail-queue-repo";
 import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-repo";
 import { TestMailForm } from "@/modules/mailing/ui/test-mail-form";
 
+export const metadata = { title: "Test d'envoi" };
+
 export const dynamic = "force-dynamic";
 
 export default async function MailingTestPage() {

@@ -10,6 +10,8 @@ import { getJobHealth, type JobHealthRow } from "@/modules/mailing/services/job-
 import { computeNextSlot } from "@/modules/mailing/domain/schedule";
 import { ControlToggles } from "@/modules/mailing/ui/control-toggles";
 
+export const metadata = { title: "Dashboard" };
+
 export const dynamic = "force-dynamic";
 
 const DOW_LABELS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] as const;

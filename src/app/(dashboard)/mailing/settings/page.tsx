@@ -3,6 +3,8 @@ import { env } from "@/modules/shared/env";
 import { getPushoverStatus } from "@/modules/shared/settings/repo";
 import { SettingsEditor } from "@/modules/mailing/ui/settings-editor";
 
+export const metadata = { title: "Réglages" };
+
 export const dynamic = "force-dynamic";
 
 export default async function MailingSettingsPage() {

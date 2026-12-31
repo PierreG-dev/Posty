@@ -7,6 +7,8 @@ import {
 import { MAIL_QUEUE_STATUSES, type MailQueueStatus } from "@/modules/mailing/domain/mail-queue";
 import { QueueClient, type SerializableEntry } from "./QueueClient";
 
+export const metadata = { title: "File d'envoi" };
+
 export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 50;

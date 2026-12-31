@@ -4,6 +4,8 @@ import { Badge, Button, Card } from "@/modules/shared/ui/primitives";
 import { listCampaigns } from "@/modules/mailing/repositories/campaigns-repo";
 import type { CampaignStatus } from "@/modules/mailing/domain/campaigns";
 
+export const metadata = { title: "Campagnes" };
+
 export const dynamic = "force-dynamic";
 
 const STATUS_TONE: Record<CampaignStatus, "draft" | "queued" | "scheduled" | "published" | "failed"> = {
