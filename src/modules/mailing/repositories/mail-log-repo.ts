@@ -243,3 +243,26 @@ export async function countBreakdownOnParisDay(at: Date): Promise<DailyBreakdown
   }
   return { total, byPriority };
 }
+
+/** Envois réels par jour Paris, de `from` (inclus) sur `days` jours. */
+export async function countSentPerParisDay(from: Date, days: number): Promise<Array<{ day: string; count: number }>> {
+  await connectDb();
+  const start = DateTime.fromJSDate(from).setZone(PARIS).startOf("day");
+  const end = start.plus({ days });
+  const rows = await MailLogModel.aggregate<{ _id: string; count: number }>([
+    { $match: { dryRun: false, test: { $ne: true }, sentAt: { $gte: start.toJSDate(), $lt: end.toJSDate() } } },
+    { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$sentAt", timezone: PARIS } }, count: { $sum: 1 } } },
+  ]);
+  const byDay = new Map(rows.map((r) => [r._id, r.count]));
+  return Array.from({ length: days }, (_, i) => {
+    const day = start.plus({ days: i }).toISODate() ?? "";
+    return { day, count: byDay.get(day) ?? 0 };
+  });
+}
+
+/** Nombre d'écoles ayant reçu au moins un vrai mail (hors tests et simulation). */
+export async function countCompaniesContacted(): Promise<number> {
+  await connectDb();
+  const ids = await MailLogModel.distinct("companyId", { dryRun: false, test: { $ne: true } });
+  return ids.length;
+}

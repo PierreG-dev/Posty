@@ -15,6 +15,9 @@ vi.mock("@/modules/mailing/repositories/company-meta-repo", () => ({
   setBounce: vi.fn(async (id: string, b: unknown) => {
     calls.push(`setBounce:${id}:${b === null ? "null" : "set"}`);
   }),
+  markPromoted: vi.fn(async (id: string) => {
+    calls.push(`promoted:${id}`);
+  }),
   listMeta: vi.fn(async (f: any) =>
     metas.filter((m) => (f.bounceKind ? m.bounce?.kind === f.bounceKind : m.paused && m.pausedReason === f.pausedReason)),
   ),
@@ -58,6 +61,18 @@ describe("contact-actions", () => {
     const { reactivateBounced } = await import("@/modules/mailing/services/contact-actions");
     const r = await reactivateBounced("c1", { twenty: twenty(true) });
     expect(r).toMatchObject({ ok: false, status: 502 });
+    expect(calls).toEqual([]);
+  });
+
+  it("promoteToClient : PATCH CLIENT, lève la pause, note la date (stats)", async () => {
+    const { promoteToClient } = await import("@/modules/mailing/services/contact-actions");
+    expect(await promoteToClient("c1", { twenty: twenty() })).toEqual({ ok: true });
+    expect(calls).toEqual(['patch:c1:{"status":"CLIENT"}', "setPaused:c1:false:null", "promoted:c1"]);
+  });
+
+  it("promoteToClient : Twenty en échec → rien n'est noté", async () => {
+    const { promoteToClient } = await import("@/modules/mailing/services/contact-actions");
+    expect(await promoteToClient("c1", { twenty: twenty(true) })).toMatchObject({ ok: false, status: 502 });
     expect(calls).toEqual([]);
   });
 

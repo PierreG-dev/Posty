@@ -1,6 +1,6 @@
 import { logger } from "@/modules/shared/logger";
 import { env } from "@/modules/shared/env";
-import { listMeta, setBounce, setPaused } from "@/modules/mailing/repositories/company-meta-repo";
+import { listMeta, markPromoted, setBounce, setPaused } from "@/modules/mailing/repositories/company-meta-repo";
 import { cancelPendingForCompany } from "@/modules/mailing/repositories/mail-queue-repo";
 import { twentyFromEnv } from "@/modules/mailing/twenty";
 import type { TwentyClient, TwentyCompany } from "@/modules/mailing/twenty/types";
@@ -44,6 +44,7 @@ export async function promoteToClient(companyId: string, deps: { twenty?: Twenty
     return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) };
   }
   await setPaused(companyId, false, null);
+  await markPromoted(companyId, new Date());
   return { ok: true };
 }
 

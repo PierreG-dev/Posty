@@ -29,6 +29,7 @@ function toDomain(doc: WithTs): CompanyMeta {
           at: doc.lastReply.at,
         }
       : null,
+    promotedAt: doc.promotedAt ?? null,
     updatedAt: doc.updatedAt,
   };
 }
@@ -143,6 +144,30 @@ export async function countMeta(filter: MetaFilter): Promise<number> {
 export async function setLastReply(companyId: string, reply: LastReply): Promise<void> {
   await connectDb();
   await CompanyMetaModel.updateOne({ companyId }, { $set: { lastReply: reply } }, { upsert: true });
+}
+
+export async function markPromoted(companyId: string, at: Date): Promise<void> {
+  await connectDb();
+  await CompanyMetaModel.updateOne({ companyId }, { $set: { promotedAt: at } }, { upsert: true });
+}
+
+export interface MetaStats {
+  replied: number;
+  promoted: number;
+  repliedSince: number;
+  hardBouncesSince: number;
+}
+
+/** Compteurs de l'entonnoir (page Aujourd'hui). `since` = début de semaine. */
+export async function metaStats(since: Date): Promise<MetaStats> {
+  await connectDb();
+  const [replied, promoted, repliedSince, hardBouncesSince] = await Promise.all([
+    CompanyMetaModel.countDocuments({ lastReply: { $ne: null } }),
+    CompanyMetaModel.countDocuments({ promotedAt: { $ne: null } }),
+    CompanyMetaModel.countDocuments({ "lastReply.at": { $gte: since } }),
+    CompanyMetaModel.countDocuments({ "bounce.kind": "hard", "bounce.lastAt": { $gte: since } }),
+  ]);
+  return { replied, promoted, repliedSince, hardBouncesSince };
 }
 
 export async function setBounce(companyId: string, bounce: Bounce | null): Promise<CompanyMeta> {

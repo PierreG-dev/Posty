@@ -33,6 +33,7 @@ const companyMetaSchema = new Schema(
     pausedAt: { type: Date, default: null },
     bounce: { type: bounceSchema, default: null },
     lastReply: { type: lastReplySchema, default: null },
+    promotedAt: { type: Date, default: null },
   },
   { timestamps: { createdAt: false, updatedAt: true }, collection: "company_meta" },
 );

@@ -34,6 +34,8 @@ export const companyMetaInputSchema = z.object({
   pausedAt: z.date().nullable().default(null),
   bounce: bounceSchema.nullable().default(null),
   lastReply: lastReplySchema.nullable().default(null),
+  /** Passage en CLIENT depuis Posty (statistiques « devenues clientes »). */
+  promotedAt: z.date().nullable().optional(),
 });
 export type CompanyMetaInput = z.infer<typeof companyMetaInputSchema>;
 

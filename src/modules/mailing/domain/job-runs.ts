@@ -10,10 +10,10 @@ export const MAIL_JOBS = ["send", "eligibility", "imap", "backfill"] as const;
 export type MailJob = (typeof MAIL_JOBS)[number];
 
 export const MAIL_JOB_LABELS: Record<MailJob, string> = {
-  send: "Envoi (créneaux)",
-  eligibility: "Éligibilité (6:00)",
-  imap: "Inspection IMAP (7:00)",
-  backfill: "Salutations (5:00)",
+  send: "Envoi aux heures prévues",
+  eligibility: "Programmation des mails (6:00)",
+  imap: "Lecture des réponses et rejets (7:00)",
+  backfill: "Préparation des salutations (5:00)",
 };
 
 /** Heures fixes (Paris) des jobs quotidiens — miroir des cron de worker/index.ts. */
