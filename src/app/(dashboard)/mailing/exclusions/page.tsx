@@ -22,7 +22,14 @@ export default async function ExclusionsPage() {
         </p>
       </header>
       <SuppressionsEditor
-        initial={list.map((s) => ({ _id: s._id, kind: s.kind, value: s.value, reason: s.reason, createdAt: s.createdAt.toISOString() }))}
+        initial={list.map((s) => ({
+          _id: s._id,
+          kind: s.kind,
+          value: s.value,
+          reason: s.reason,
+          schools: s.companyIds.length,
+          createdAt: s.createdAt.toISOString(),
+        }))}
       />
     </div>
   );

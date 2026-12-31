@@ -39,7 +39,9 @@ describe("sécurité — adresse unique, blocage par école", () => {
   });
 
   it("une école exclue le reste même si son adresse change (companyId)", () => {
-    const m = suppressionMatcher([{ value: "ancienne@ecole.fr", companyId: "c1" }]);
+    const m = suppressionMatcher([{ value: "ancienne@ecole.fr", companyIds: ["c1", "c3"] }, { value: "company:c4", companyIds: ["c4"] }]);
+    expect(m(null, "c3")).toBe(true);
+    expect(m("x@y.fr", "c4")).toBe(true);
     expect(m("nouvelle@ecole.fr", "c1")).toBe(true);
     expect(m("nouvelle@ecole.fr", "c2")).toBe(false);
   });

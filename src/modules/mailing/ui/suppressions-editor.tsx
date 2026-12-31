@@ -9,9 +9,13 @@ import { normalizeSuppression } from "@/modules/mailing/domain/suppression";
 
 export interface SuppressionRow {
   _id: string;
-  kind: "email" | "domain";
+  kind: "email" | "domain" | "company";
   value: string;
   reason: string;
+  /** Nombre d'écoles bloquées par cette entrée, quelle que soit leur adresse. */
+  schools: number;
+  /** Nom affiché pour une entrée « école » (sinon l'identifiant). */
+  schoolName?: string | null;
   createdAt: string; // ISO
 }
 
@@ -117,9 +121,11 @@ export function SuppressionsEditor({ initial }: { initial: SuppressionRow[] }) {
           {rows.map((s) => (
             <div key={s._id} className="px-4 py-3 flex items-center gap-4">
               <div className="min-w-0 flex-1">
-                <div className="font-mono text-sm truncate">{s.value}</div>
+                <div className="font-mono text-sm truncate">{s.kind === "company" ? (s.schoolName ?? s.value) : s.value}</div>
                 <div className="text-xs text-fg-muted truncate">
-                  {s.kind === "domain" ? "Domaine entier" : "Adresse"} · ajouté le {formatParis(new Date(s.createdAt), "dd/LL/yyyy")}
+                  {s.kind === "domain" ? "Domaine entier" : s.kind === "company" ? "École (sans adresse valide)" : "Adresse"}
+                  {s.schools > 0 && s.kind !== "company" ? ` · ${s.schools} école${s.schools > 1 ? "s" : ""}` : ""} · ajouté le{" "}
+                  {formatParis(new Date(s.createdAt), "dd/LL/yyyy")}
                   {s.reason ? ` · ${s.reason}` : ""}
                 </div>
               </div>

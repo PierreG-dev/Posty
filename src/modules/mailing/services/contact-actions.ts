@@ -3,7 +3,7 @@ import { env } from "@/modules/shared/env";
 import { listMeta, markPromoted, setBounce, setPaused } from "@/modules/mailing/repositories/company-meta-repo";
 import { cancelPendingForCompany } from "@/modules/mailing/repositories/mail-queue-repo";
 import { addSuppression, listSuppressions } from "@/modules/mailing/repositories/suppressions-repo";
-import { normalizeSuppression, suppressionMatcher } from "@/modules/mailing/domain/suppression";
+import { companySuppressionValue, normalizeSuppression, suppressionMatcher } from "@/modules/mailing/domain/suppression";
 import { twentyFromEnv } from "@/modules/mailing/twenty";
 import type { TwentyClient, TwentyCompany } from "@/modules/mailing/twenty/types";
 import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
@@ -100,13 +100,17 @@ export async function suppressContact(
   } catch (err) {
     return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) };
   }
+  // Adresse exploitable → entrée « adresse » (qui porte aussi l'école).
+  // Sinon → entrée « école » seule : la demande n'est jamais perdue, même si
+  // l'adresse est corrigée plus tard dans Twenty.
   const norm = email ? normalizeSuppression(email) : null;
-  if (!norm || norm.kind !== "email") return { ok: false, status: 422, error: "Ce contact n'a pas d'adresse email valide dans Twenty." };
-  await addSuppression({ ...norm, reason: reason || "Demande du contact", companyId });
+  const entry =
+    norm?.kind === "email" ? norm : { kind: "company" as const, value: companySuppressionValue(companyId) };
+  await addSuppression({ ...entry, reason: reason || "Demande du contact", companyId });
   const cancelled = await cancelPendingForCompany(companyId, "suppressed");
   await setPaused(companyId, false, null);
-  logger.info("mailing.contact.suppressed", { companyId, cancelled });
-  return { ok: true, cancelled, value: norm.value };
+  logger.info("mailing.contact.suppressed", { companyId, cancelled, kind: entry.kind });
+  return { ok: true, cancelled, value: entry.value };
 }
 
 // ─── Données de la boîte ────────────────────────────────────────────────────

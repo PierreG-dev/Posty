@@ -8,14 +8,15 @@ import {
 } from "@/modules/mailing/domain/suppression";
 
 // Liste « Ne plus contacter » (collection mail_suppressions). `value` est
-// unique : ajouter deux fois la même adresse ne crée pas de doublon.
+// unique : ajouter deux fois la même adresse ne crée pas de doublon, et les
+// écoles concernées s'accumulent dans `companyIds` ($addToSet, jamais écrasé).
 
 interface SuppressionDoc {
   _id: string;
   kind: SuppressionKind;
   value: string;
   reason: string;
-  companyId: string | null;
+  companyIds: string[];
   createdAt: Date;
 }
 
@@ -24,7 +25,7 @@ const suppressionSchema = new Schema<SuppressionDoc>(
     kind: { type: String, enum: SUPPRESSION_KINDS, required: true },
     value: { type: String, required: true, unique: true, lowercase: true, trim: true },
     reason: { type: String, default: "" },
-    companyId: { type: String, default: null },
+    companyIds: { type: [String], default: [], index: true },
   },
   { collection: "mail_suppressions", timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -40,7 +41,7 @@ function toDomain(d: SuppressionDoc): Suppression {
     kind: d.kind,
     value: d.value,
     reason: d.reason ?? "",
-    companyId: d.companyId ?? null,
+    companyIds: d.companyIds ?? [],
     createdAt: d.createdAt,
   };
 }
@@ -58,7 +59,7 @@ export async function listSuppressions(): Promise<Suppression[]> {
 export async function findSuppressionFor(email: string, companyId?: string | null): Promise<Suppression | null> {
   await connectDb();
   const or: Record<string, unknown>[] = [{ value: { $in: suppressionKeysFor(email) } }];
-  if (companyId) or.push({ companyId });
+  if (companyId) or.push({ companyIds: companyId });
   const doc = await SuppressionModel.findOne({ $or: or }).lean<SuppressionDoc>();
   return doc ? toDomain(doc) : null;
 }
@@ -71,11 +72,9 @@ export async function addSuppression(input: {
   companyId: string | null;
 }): Promise<Suppression> {
   await connectDb();
-  const doc = await SuppressionModel.findOneAndUpdate(
-    { value: input.value },
-    { $set: { reason: input.reason, ...(input.companyId ? { companyId: input.companyId } : {}) }, $setOnInsert: { kind: input.kind } },
-    { new: true, upsert: true },
-  ).lean<SuppressionDoc>();
+  const update: Record<string, unknown> = { $set: { reason: input.reason }, $setOnInsert: { kind: input.kind } };
+  if (input.companyId) update.$addToSet = { companyIds: input.companyId };
+  const doc = await SuppressionModel.findOneAndUpdate({ value: input.value }, update, { new: true, upsert: true }).lean<SuppressionDoc>();
   if (!doc) throw new Error(`Suppression introuvable après upsert : ${input.value}`);
   return toDomain(doc);
 }

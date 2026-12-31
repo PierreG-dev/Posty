@@ -126,12 +126,15 @@ describe("contact-actions", () => {
     expect(calls).toEqual(["suppress:contact@ecole.fr", "cancel:c1:suppressed", "setPaused:c1:false:null"]);
   });
 
-  it("suppressContact : sans email → 422, rien n'est écrit", async () => {
+  it("suppressContact : sans adresse exploitable → entrée « école », la demande n'est pas perdue", async () => {
     const { suppressContact } = await import("@/modules/mailing/services/contact-actions");
-    const t = twenty();
-    t.getCompany = vi.fn(async (id: string) => ({ id, name: "X", contactEmail: null }));
-    expect(await suppressContact("c1", "", { twenty: t })).toMatchObject({ ok: false, status: 422 });
-    expect(calls).toEqual([]);
+    for (const contactEmail of [null, { primaryEmail: "a@x.fr, b@y.fr" }]) {
+      calls.length = 0;
+      const t = twenty();
+      t.getCompany = vi.fn(async (id: string) => ({ id, name: "X", contactEmail }));
+      expect(await suppressContact("c1", "", { twenty: t })).toMatchObject({ ok: true, value: "company:c1" });
+      expect(calls).toEqual(["suppress:company:c1", "cancel:c1:suppressed", "setPaused:c1:false:null"]);
+    }
   });
 
   it("loadInbox : un contact « Ne plus contacter » n'apparaît plus", async () => {

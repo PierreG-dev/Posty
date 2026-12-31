@@ -1,22 +1,30 @@
 import { z } from "zod";
 
-// Liste « Ne plus contacter » (opt-out / exclusion). Une entrée vise soit une
-// adresse exacte (« contact@ecole.fr »), soit un domaine entier
-// (« @ecole.fr » : toutes ses adresses). Vérifiée à la programmation ET juste
+// Liste « Ne plus contacter » (opt-out / exclusion). Une entrée vise une
+// adresse exacte (« contact@ecole.fr »), un domaine entier (« @ecole.fr » :
+// toutes ses adresses) ou une école sans adresse exploitable (kind
+// « company »). Chaque entrée peut aussi porter les écoles (companyIds) qui
+// l'ont demandée : elles restent exclues même si leur adresse change. Vérifiée à la programmation ET juste
 // avant l'envoi : une entrée ajoutée après la programmation bloque quand même
 // le mail. Les mails de test (envoyés à l'utilisateur) ne sont pas concernés.
 
-export const SUPPRESSION_KINDS = ["email", "domain"] as const;
+export const SUPPRESSION_KINDS = ["email", "domain", "company"] as const;
 export type SuppressionKind = (typeof SUPPRESSION_KINDS)[number];
 
 export interface Suppression {
   _id: string;
   kind: SuppressionKind;
-  /** Normalisé : « contact@ecole.fr » ou « @ecole.fr ». */
+  /** Normalisé : « contact@ecole.fr », « @ecole.fr » ou « company:<id> ». */
   value: string;
   reason: string;
-  companyId: string | null;
+  /** Écoles (companyId Twenty) bloquées par cette entrée, quelle que soit leur adresse. */
+  companyIds: string[];
   createdAt: Date;
+}
+
+/** Valeur d'une entrée « école » (pas d'adresse exploitable dans Twenty). */
+export function companySuppressionValue(companyId: string): string {
+  return `company:${companyId}`;
 }
 
 export const suppressionInputSchema = z.object({
@@ -75,10 +83,10 @@ export function suppressionKeysFor(email: string): string[] {
  * exclue le reste même si son adresse change dans Twenty (companyId).
  */
 export function suppressionMatcher(
-  list: readonly (Pick<Suppression, "value"> & { companyId?: string | null })[],
+  list: readonly (Pick<Suppression, "value"> & { companyIds?: readonly string[] })[],
 ): (email: string | null | undefined, companyId?: string | null) => boolean {
   const values = new Set(list.map((s) => s.value));
-  const companies = new Set(list.map((s) => s.companyId).filter((c): c is string => Boolean(c)));
+  const companies = new Set(list.flatMap((s) => s.companyIds ?? []));
   return (email, companyId) =>
     (companyId ? companies.has(companyId) : false) || (email ? suppressionKeysFor(email).some((k) => values.has(k)) : false);
 }
