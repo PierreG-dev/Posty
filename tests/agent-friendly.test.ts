@@ -44,7 +44,7 @@ describe("Field — libellé relié au contrôle", () => {
 
 describe("parseContactFilters — état dans l'URL", () => {
   it("lit q / statut / etat, insensible à la casse, valeurs inconnues ignorées", () => {
-    expect(parseContactFilters({ q: "lyon", statut: "prospect", etat: "queued" })).toEqual({ q: "lyon", status: "PROSPECT", state: "QUEUED" });
-    expect(parseContactFilters({ statut: "x", etat: "y" })).toEqual({ q: "", status: "ALL", state: "ALL" });
+    expect(parseContactFilters({ q: "lyon", statut: "prospect", etat: "queued" })).toEqual({ q: "lyon", status: "PROSPECT", state: "QUEUED", fiche: null });
+    expect(parseContactFilters({ statut: "x", etat: "y" })).toEqual({ q: "", status: "ALL", state: "ALL", fiche: null });
   });
 });

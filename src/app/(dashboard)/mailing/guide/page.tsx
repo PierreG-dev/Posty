@@ -18,8 +18,8 @@ const PAGES: Array<{ href: string; name: string; what: string; params?: string }
   {
     href: "/mailing/contacts",
     name: "Contacts",
-    what: "Écoles de Twenty : où elles en sont dans la séquence, salutation, suspension/reprise, historique (bouton chevron).",
-    params: "?q=nom-ou-email · ?statut=PROSPECT|CLIENT|PARTENAIRE · ?etat=AUTO|MANUAL|QUEUED|PAUSED|BOUNCE",
+    what: "Tableau des écoles avec leur état en une phrase. Cliquer une école ouvre sa fiche (salutation, historique, réponse, actions).",
+    params: "?q=nom-ou-email · ?statut=PROSPECT|CLIENT|PARTENAIRE · ?etat=AUTO|MANUAL|QUEUED|PAUSED|BOUNCE · ?fiche=<companyId>",
   },
   {
     href: "/mailing/envois",
@@ -58,8 +58,8 @@ const TASKS: Array<{ title: string; steps: string[] }> = [
     title: "Savoir pourquoi un contact n'a pas reçu de mail",
     steps: [
       "Ouvrir /mailing/contacts?q=<nom ou email>.",
-      "Lire la ligne d'état de séquence et les badges (suivi manuel, suspendu, a répondu, adresse invalide, programmé).",
-      "Cliquer le chevron à gauche du nom pour afficher l'historique (envois, échecs, annulations, réponses).",
+      "Lire la colonne « État » (ex. « Relance 1 prévu à partir du 08/01 », « Suspendu à la main », « Adresse invalide »).",
+      "Cliquer l'école (bouton « Ouvrir la fiche de … ») pour afficher l'historique : envois, échecs, annulations, réponse.",
       "Si un envoi est en échec : /mailing/envois?vue=echecs&q=<email> pour lire l'erreur.",
     ],
   },
