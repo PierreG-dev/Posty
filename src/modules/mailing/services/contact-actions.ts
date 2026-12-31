@@ -155,7 +155,7 @@ export async function loadInbox(deps: { twenty?: TwentyClient | null } = {}): Pr
     };
   };
   // Un contact « Ne plus contacter » n'est plus une action à traiter.
-  const keep = (r: InboxRow) => !isSuppressed(r.email);
+  const keep = (r: InboxRow) => !isSuppressed(r.email, r.meta.companyId);
   return {
     replies: replies.map(row).filter(keep),
     manualPauses: manual.map(row).filter(keep),

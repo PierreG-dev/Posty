@@ -598,3 +598,16 @@ describe("send-tick — « Ne plus contacter » ajouté après la programmation"
     expect((smtp.send.mock.calls[0] as unknown as [{ to: string }])[0].to).toBe("b@beta.io");
   });
 });
+
+describe("send-tick — adresse composite", () => {
+  it("« a@x.fr,b@y.fr » n'est jamais envoyé (annulé avant SMTP)", async () => {
+    settingsState = baseSettings({ dailyCap: 10 });
+    queue = [makeEntry({ _id: "z1", sequenceStep: 0, priority: 2, snapshot: { name: "Z", email: "a@x.fr,b@y.fr", greeting: "Bonjour," } })];
+    const smtp = { send: vi.fn(async () => ({ messageId: "<z@x>" })) };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+    const r = await runSendLoop({ smtp, twenty: null, now: new Date() });
+    expect(r).toMatchObject({ sent: 0, cancelled: 1 });
+    expect(queue[0]).toMatchObject({ status: "cancelled", cancelReason: "invalid_email_before_send" });
+    expect(smtp.send).not.toHaveBeenCalled();
+  });
+});

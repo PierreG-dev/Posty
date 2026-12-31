@@ -11,6 +11,6 @@ export async function addSuppressionEntry(
   const norm = normalizeSuppression(input.value);
   if (!norm) return { ok: false, status: 400, error: "Saisir une adresse (contact@ecole.fr) ou un domaine (@ecole.fr)." };
   const suppression = await addSuppression({ ...norm, reason: input.reason, companyId: input.companyId });
-  logger.info("mailing.suppression.added", { value: norm.value, kind: norm.kind });
+  logger.info("mailing.suppression.added", { suppressionId: suppression._id, kind: norm.kind });
   return { ok: true, suppression };
 }

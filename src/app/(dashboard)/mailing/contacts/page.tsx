@@ -59,7 +59,7 @@ export default async function ContactsPage({
     meta: metas.get(c.id) ?? null,
     queued: queuedBy.get(c.id) ?? null,
     twentyUrl: twentyCompanyUrl(c.id),
-    suppressed: isSuppressed(c.contactEmail?.primaryEmail),
+    suppressed: isSuppressed(c.contactEmail?.primaryEmail, c.id),
   }));
   return <ContactsList initial={rows} truncated={truncated} initialFilters={filters} />;
 }

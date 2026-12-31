@@ -201,3 +201,13 @@ describe("enqueueSequence — « Ne plus contacter »", () => {
     suppressedValues = [];
   });
 });
+
+describe("enqueueSequence — adresse invalide ou multiple", () => {
+  it("refusée, rien n'est programmé ; adresse stockée normalisée", async () => {
+    const { enqueueSequence } = await import("@/modules/mailing/services/enqueue");
+    expect(await enqueueSequence(company({ contactEmail: { primaryEmail: "a@x.fr, b@y.fr" } }), 0)).toMatchObject({ ok: false, reason: "invalid_email" });
+    expect(inserted).toHaveLength(0);
+    await enqueueSequence(company({ contactEmail: { primaryEmail: " A@Acme.IO " } }), 0);
+    expect(inserted[0]?.snapshot.email).toBe("a@acme.io");
+  });
+});

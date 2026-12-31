@@ -26,6 +26,11 @@ export const suppressionInputSchema = z.object({
 });
 export type SuppressionInput = z.infer<typeof suppressionInputSchema>;
 
+// Partie locale « simple » (RFC 5322 dot-atom) : refuse virgules, chevrons,
+// espaces, @ multiples — une adresse composite (« a@x.fr,b@y.fr ») ne doit
+// jamais passer : le SMTP l'enverrait à plusieurs destinataires alors que la
+// vérification n'en verrait qu'un.
+const LOCAL_RE = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
 const DOMAIN_RE = /^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 function domainOf(email: string): string | null {
@@ -46,9 +51,16 @@ export function normalizeSuppression(raw: string): { kind: SuppressionKind; valu
   if (v.includes("@")) {
     const d = domainOf(v);
     const local = v.slice(0, v.lastIndexOf("@"));
-    return d && local.length > 0 && !/\s/.test(local) && DOMAIN_RE.test(d) ? { kind: "email", value: v } : null;
+    return d && local.length <= 64 && LOCAL_RE.test(local) && DOMAIN_RE.test(d) ? { kind: "email", value: v } : null;
   }
   return DOMAIN_RE.test(v) ? { kind: "domain", value: `@${v}` } : null;
+}
+
+/** Adresse unique et bien formée, normalisée ; null sinon (composite, nom affiché…). */
+export function bareEmail(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const n = normalizeSuppression(raw);
+  return n?.kind === "email" ? n.value : null;
 }
 
 /** Valeurs à chercher pour une adresse : elle-même et son domaine. */
@@ -58,8 +70,15 @@ export function suppressionKeysFor(email: string): string[] {
   return d ? [e, `@${d}`] : [e];
 }
 
-/** Matcher en mémoire (listes, campagnes) ; la liste est petite. */
-export function suppressionMatcher(list: readonly Pick<Suppression, "value">[]): (email: string | null | undefined) => boolean {
-  const set = new Set(list.map((s) => s.value));
-  return (email) => (email ? suppressionKeysFor(email).some((k) => set.has(k)) : false);
+/**
+ * Matcher en mémoire (listes, campagnes) ; la liste est petite. Une école
+ * exclue le reste même si son adresse change dans Twenty (companyId).
+ */
+export function suppressionMatcher(
+  list: readonly (Pick<Suppression, "value"> & { companyId?: string | null })[],
+): (email: string | null | undefined, companyId?: string | null) => boolean {
+  const values = new Set(list.map((s) => s.value));
+  const companies = new Set(list.map((s) => s.companyId).filter((c): c is string => Boolean(c)));
+  return (email, companyId) =>
+    (companyId ? companies.has(companyId) : false) || (email ? suppressionKeysFor(email).some((k) => values.has(k)) : false);
 }

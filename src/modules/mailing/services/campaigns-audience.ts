@@ -46,7 +46,7 @@ export interface ComputeAudienceOpts {
   contacts: readonly AudienceInput[];
   alreadyRecipientIds: ReadonlySet<string>;
   /** Liste « Ne plus contacter » : vrai si l'adresse (ou son domaine) y figure. */
-  isSuppressed?: (email: string | null | undefined) => boolean;
+  isSuppressed?: (email: string | null | undefined, companyId?: string | null) => boolean;
 }
 
 /**
@@ -80,7 +80,7 @@ function decide(
   company: TwentyCompany,
   meta: CompanyMeta | null,
   alreadyRecipientIds: ReadonlySet<string>,
-  isSuppressed?: (email: string | null | undefined) => boolean,
+  isSuppressed?: (email: string | null | undefined, companyId?: string | null) => boolean,
 ): ExclusionReason | null {
   // Ordre choisi : d'abord les exclusions STRUCTURELLES (statut, followup),
   // ensuite les exclusions D'ÉTAT (paused, bounce, kill-switch), enfin la
@@ -95,7 +95,7 @@ function decide(
   }
   if (meta?.paused) return "paused";
   if (meta?.bounce?.kind === "hard") return "hard_bounce";
-  if (isSuppressed?.(company.contactEmail?.primaryEmail)) return "suppressed";
+  if (isSuppressed?.(company.contactEmail?.primaryEmail, company.id)) return "suppressed";
   if (alreadyRecipientIds.has(company.id)) return "already_received";
   return null;
 }

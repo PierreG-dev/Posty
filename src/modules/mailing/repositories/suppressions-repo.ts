@@ -51,10 +51,15 @@ export async function listSuppressions(): Promise<Suppression[]> {
   return docs.map(toDomain);
 }
 
-/** Entrée qui bloque cette adresse (adresse exacte ou son domaine), ou null. */
-export async function findSuppressionFor(email: string): Promise<Suppression | null> {
+/**
+ * Entrée qui bloque cette adresse (adresse exacte, son domaine) ou cette
+ * école (companyId, même si son adresse a changé dans Twenty), ou null.
+ */
+export async function findSuppressionFor(email: string, companyId?: string | null): Promise<Suppression | null> {
   await connectDb();
-  const doc = await SuppressionModel.findOne({ value: { $in: suppressionKeysFor(email) } }).lean<SuppressionDoc>();
+  const or: Record<string, unknown>[] = [{ value: { $in: suppressionKeysFor(email) } }];
+  if (companyId) or.push({ companyId });
+  const doc = await SuppressionModel.findOne({ $or: or }).lean<SuppressionDoc>();
   return doc ? toDomain(doc) : null;
 }
 

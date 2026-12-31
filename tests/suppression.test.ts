@@ -28,3 +28,19 @@ describe("suppressionMatcher", () => {
     expect(suppressionKeysFor("A@B.fr")).toEqual(["a@b.fr", "@b.fr"]);
   });
 });
+
+describe("sécurité — adresse unique, blocage par école", () => {
+  it("bareEmail refuse les adresses composites ou avec nom affiché", async () => {
+    const { bareEmail } = await import("@/modules/mailing/domain/suppression");
+    expect(bareEmail(" A.B+x@Ecole.fr ")).toBe("a.b+x@ecole.fr");
+    for (const v of ["a@x.fr,b@y.fr", "a@x.fr;b@y.fr", "Nom <a@x.fr>", "a b@x.fr", "a@@x.fr", "@x.fr", null, ""]) {
+      expect(bareEmail(v)).toBeNull();
+    }
+  });
+
+  it("une école exclue le reste même si son adresse change (companyId)", () => {
+    const m = suppressionMatcher([{ value: "ancienne@ecole.fr", companyId: "c1" }]);
+    expect(m("nouvelle@ecole.fr", "c1")).toBe(true);
+    expect(m("nouvelle@ecole.fr", "c2")).toBe(false);
+  });
+});

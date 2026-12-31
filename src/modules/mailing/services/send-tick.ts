@@ -28,6 +28,7 @@ import { createImapflowClient, type ImapClient } from "./imap";
 import { buildMime } from "./mime-build";
 import { composeMessage } from "@/modules/mailing/domain/signature";
 import { findSuppressionFor } from "@/modules/mailing/repositories/suppressions-repo";
+import { bareEmail } from "@/modules/mailing/domain/suppression";
 
 // CDC-02 §6.2 — LA boucle d'envoi. Traitée comme le point le plus dangereux
 // du projet (§ prompt étape 8) :
@@ -235,12 +236,21 @@ export async function processEntry(
     await markCancelled(entry._id, "bounce_before_send");
     return "cancelled";
   }
-  // « Ne plus contacter » ajouté APRÈS la programmation : le mail ne part pas.
-  const suppression = entry.test ? null : await findSuppressionFor(entry.snapshot.email);
-  if (suppression) {
-    await markCancelled(entry._id, "suppressed_before_send");
-    logger.info("mailing.send.cancelled_suppressed", { entryId: entry._id, value: suppression.value });
-    return "cancelled";
+  if (!entry.test) {
+    // Une seule adresse bien formée (jamais de destinataires multiples), puis
+    // « Ne plus contacter » ajouté APRÈS la programmation : le mail ne part pas.
+    const to = bareEmail(entry.snapshot.email);
+    if (!to) {
+      await markCancelled(entry._id, "invalid_email_before_send");
+      logger.warn("mailing.send.cancelled_invalid_email", { entryId: entry._id });
+      return "cancelled";
+    }
+    const suppression = await findSuppressionFor(to, entry.companyId);
+    if (suppression) {
+      await markCancelled(entry._id, "suppressed_before_send");
+      logger.info("mailing.send.cancelled_suppressed", { entryId: entry._id, suppressionId: suppression._id });
+      return "cancelled";
+    }
   }
 
   const headers: Record<string, string> = {};

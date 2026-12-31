@@ -35,7 +35,7 @@ Le module LinkedIn a été retiré au lot 13. Ses collections Mongo (`posts`, `t
 - **Une entrée `sending` orpheline passe en `failed`**, jamais en `pending` (risque de double envoi).
 - **Twenty n'est patché que sur les champs déjà écrits par n8n**, uniquement pour une séquence, et hors dryRun.
 - **Mails de test** (drapeau `test`) : jamais de PATCH Twenty. Ils sont exclus du quota, des stats et du matching réponses/bounces. Toute nouvelle requête sur `mail_log` ou `mail_queue` qui compte ou rattache des envois doit filtrer `test: { $ne: true }`.
-- **« Ne plus contacter »** (`mail_suppressions`, adresse ou `@domaine`) est vérifié à la programmation (`enqueueSequence`, audience des campagnes) **et** juste avant l'envoi (`processEntry`). Tout nouveau chemin d'envoi doit faire les deux. Les mails de test ne sont pas concernés.
+- **« Ne plus contacter »** (`mail_suppressions`, adresse ou `@domaine`) est vérifié à la programmation (`enqueueSequence`, audience des campagnes) **et** juste avant l'envoi (`processEntry`). Tout nouveau chemin d'envoi doit faire les deux, sur une adresse **unique et normalisée** (`bareEmail`) et en passant le `companyId`. Les mails de test ne sont pas concernés.
 - **Toute lecture Twenty « de tous les contacts » passe par `listAllCompanies`** : la pagination Twenty fait environ 60 éléments par page.
 
 ## Design system

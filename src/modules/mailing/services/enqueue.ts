@@ -15,6 +15,7 @@ import type { MailQueueThreading } from "@/modules/mailing/domain/mail-queue";
 import type { TwentyCompany } from "@/modules/mailing/twenty/types";
 import type { AnthropicClient } from "@/modules/shared/anthropic/client";
 import { findSuppressionFor } from "@/modules/mailing/repositories/suppressions-repo";
+import { bareEmail } from "@/modules/mailing/domain/suppression";
 
 // CDC-02 §5.1 — enqueue() rend le mail à l'enfilement. Ce qui est en base est
 // ce qui partira. La salutation est prise du meta (cache), le snapshot fige
@@ -63,7 +64,7 @@ export interface EnqueueSequenceOpts {
 export type EnqueueSequenceResult =
   | { ok: true; duplicate: false; entryId: string }
   | { ok: true; duplicate: true }
-  | { ok: false; reason: "no_email" | "suppressed" | "no_template" | "render_error"; message: string };
+  | { ok: false; reason: "no_email" | "invalid_email" | "suppressed" | "no_template" | "render_error"; message: string };
 
 /**
  * Enfile un mail de séquence pour un contact. Duplicate = abandon silencieux
@@ -79,15 +80,21 @@ export async function enqueueSequence(
   step: SequenceStep,
   opts: EnqueueSequenceOpts = {},
 ): Promise<EnqueueSequenceResult> {
-  const email = company.contactEmail?.primaryEmail ?? null;
-  if (!email) {
+  const rawEmail = company.contactEmail?.primaryEmail ?? null;
+  if (!rawEmail) {
     return { ok: false, reason: "no_email", message: `contact ${company.id} sans email` };
   }
+  // Une seule adresse, bien formée : c'est elle qui est vérifiée ET envoyée.
+  const email = bareEmail(rawEmail);
+  if (!email) {
+    logger.warn("mailing.enqueue.invalid_email", { companyId: company.id, step });
+    return { ok: false, reason: "invalid_email", message: `contact ${company.id} : adresse email invalide ou multiple` };
+  }
   // Liste « Ne plus contacter » : vérifiée ici (programmation) ET à l'envoi.
-  const suppression = await findSuppressionFor(email);
+  const suppression = await findSuppressionFor(email, company.id);
   if (suppression) {
-    logger.info("mailing.enqueue.suppressed", { companyId: company.id, step, value: suppression.value });
-    return { ok: false, reason: "suppressed", message: `${email} est dans « Ne plus contacter » (${suppression.value})` };
+    logger.info("mailing.enqueue.suppressed", { companyId: company.id, step, suppressionId: suppression._id });
+    return { ok: false, reason: "suppressed", message: `contact ${company.id} dans « Ne plus contacter »` };
   }
 
   const template = await getTemplateByStep(step);
