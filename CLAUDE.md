@@ -50,7 +50,9 @@ Le module LinkedIn a été retiré au lot 13. Ses collections Mongo (`posts`, `t
   - l'état filtrable est dans l'URL ;
   - les erreurs restent affichées.
   - `/mailing/guide` documente les pages, les paramètres d'URL et les actions interdites sans accord. **Le tenir à jour** quand une page ou un paramètre change.
-- Navigation : les entrées de la sidebar sont dans `mailing/ui/nav.tsx`, les compteurs sont calculés dans `app/(dashboard)/layout.tsx`.
+- Navigation : les entrées de la sidebar (groupées) sont dans `mailing/ui/nav.tsx`, les compteurs et la pastille de mode sont calculés dans `app/(dashboard)/layout.tsx`.
+- **Vocabulaire métier à l'écran** : tout libellé vient de `mailing/domain/labels.ts`. On écrit « Premier mail / Relance 1 », « Mode simulation », « Programmé », « Suivi manuel », « Adresse invalide ». Jamais `step`, `dryRun`, `pending` ou `isAutoHandled`, sauf en infobulle (`TECH_TERM`).
+- `/mailing/envois` réunit l'ancienne File et l'ancien Journal (`?vue=`, `?type=`, voir `domain/envois.ts`). `/mailing/queue` et `/mailing/log` ne sont plus que des redirections.
 
 ## Fuseau horaire — règle dure
 
@@ -87,7 +89,7 @@ npm run hash-password -- <pwd>   # génère la ligne AUTH_PASSWORD_HASH=... pour
 src/
   app/
     login/                        page + form ; /api/auth/login, logout
-    (dashboard)/mailing/          dashboard, inbox, queue, log, sequence, campaigns, contacts, test, settings
+    (dashboard)/mailing/          aujourd'hui, inbox (Réponses), envois, sequence, campaigns, contacts, test, settings, guide
     api/mailing/                  routes mailing (zod → services)
     api/settings/pushover/        config + test Pushover
   middleware.ts                   redirige vers /login si pas de session

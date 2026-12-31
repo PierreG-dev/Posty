@@ -8,6 +8,7 @@ import { formatParis } from "@/modules/shared/luxon";
 import type { GreetingSource, TestMailInput } from "@/modules/mailing/domain/test-mail";
 import type { TestMailPreview, TestMailSendResult } from "@/modules/mailing/services/test-mail";
 import type { TwentyCompany } from "@/modules/mailing/twenty/types";
+import { MODE_LABEL, STEP_LABEL, mailKindLabel, stepLabel } from "@/modules/mailing/domain/labels";
 
 interface CampaignOption {
   _id: string;
@@ -145,15 +146,15 @@ export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureAc
       <header className="space-y-1">
         <div className="flex items-center gap-3">
           <FlaskConical size={22} strokeWidth={1.5} className="text-accent" />
-          <h1 className="text-xl font-semibold">Test d&apos;envoi</h1>
-          {dryRun ? <Badge tone="queued">dryRun actif</Badge> : null}
+          <h1 className="text-xl font-semibold">Tester un mail</h1>
+          {dryRun ? <Badge tone="queued">{MODE_LABEL.dryRun}</Badge> : null}
           {signatureActive ? <Badge tone="published">signature HTML</Badge> : <Badge tone="draft">texte brut</Badge>}
         </div>
         <p className="text-sm text-fg-muted max-w-3xl">
-          Rend un vrai mail (template, blocs, salutation, threading) pour le contact choisi, puis l&apos;envoie à{" "}
-          <b>ton adresse</b> par le pipeline réel : entrée en file, SMTP avec signature, journal, archive IMAP.{" "}
-          Twenty n&apos;est jamais modifié. Le test ne compte ni dans le quota, ni dans les stats de campagne, ni dans la
-          détection des réponses.
+          Prépare le vrai mail (texte, blocs, salutation, signature) pour l&apos;école choisie, puis l&apos;envoie à{" "}
+          <b>ton adresse</b> exactement comme un envoi réel : programmation, envoi SMTP, enregistrement, copie IMAP.{" "}
+          Twenty n&apos;est jamais modifié. Le test ne compte ni dans le maximum du jour, ni dans les statistiques, ni dans
+          la détection des réponses.
         </p>
       </header>
 
@@ -166,9 +167,9 @@ export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureAc
             <Field label="Mail à tester">
               <Select value={source} onChange={(e) => setSource(e.target.value as SourceValue)}>
                 <optgroup label="Séquence automatique">
-                  <option value="seq:0">Step 0 — premier contact</option>
-                  <option value="seq:1">Step 1 — 1re relance</option>
-                  <option value="seq:2">Step 2 — 2e relance</option>
+                  <option value="seq:0">{STEP_LABEL[0]}</option>
+                  <option value="seq:1">{STEP_LABEL[1]}</option>
+                  <option value="seq:2">{STEP_LABEL[2]}</option>
                 </optgroup>
                 {campaigns.length > 0 ? (
                   <optgroup label="Campagnes">
@@ -204,7 +205,7 @@ export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureAc
                 <option key={c.id} value={c.id}>
                   {c.name}
                   {c.status ? ` · ${c.status}` : ""}
-                  {c.followupCount > 0 ? ` · step ${c.followupCount}` : ""}
+                  {c.followupCount > 0 ? ` · ${c.followupCount >= 3 ? "séquence terminée" : `${stepLabel(c.followupCount)} à venir`}` : ""}
                 </option>
               ))}
             </Select>
@@ -222,13 +223,13 @@ export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureAc
               <Checkbox
                 checked={subjectPrefix}
                 onChange={(e) => setSubjectPrefix(e.target.checked)}
-                label={<span>Préfixer le sujet par <span className="font-mono">[TEST]</span></span>}
+                label={<span>Préfixer l&apos;objet par <span className="font-mono">[TEST]</span></span>}
               />
               {dryRun ? (
                 <Checkbox
                   checked={respectDryRun}
                   onChange={(e) => setRespectDryRun(e.target.checked)}
-                  label={<span>Respecter dryRun <span className="text-fg-muted">(rien ne part, seul le journal est écrit)</span></span>}
+                  label={<span>Respecter le mode simulation <span className="text-fg-muted">(rien ne part, l&apos;envoi est seulement noté)</span></span>}
                 />
               ) : null}
             </div>
@@ -270,7 +271,7 @@ export function TestMailForm({ campaigns, recent, defaultTo, dryRun, signatureAc
                   {formatParis(new Date(t.createdAt), "dd/LL HH:mm")}
                 </span>
                 <span className="font-mono text-xs text-fg-muted shrink-0">
-                  {t.kind === "sequence" ? `step ${t.sequenceStep}` : "campagne"}
+                  {mailKindLabel(t.kind, t.sequenceStep)}
                 </span>
                 <span className="truncate">{t.subject}</span>
                 <span className="font-mono text-xs text-fg-muted ml-auto shrink-0">{t.to}</span>
@@ -291,7 +292,7 @@ function PreviewCard({ preview }: { preview: TestMailPreview }) {
         {preview.willSendForReal ? (
           <Badge tone="published">envoi réel</Badge>
         ) : (
-          <Badge tone="queued">dryRun — rien ne partira</Badge>
+          <Badge tone="queued">simulation — rien ne partira</Badge>
         )}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
@@ -328,19 +329,19 @@ function PreviewCard({ preview }: { preview: TestMailPreview }) {
 function ResultCard({ result }: { result: TestMailSendResult }) {
   const sent = result.status === "sent";
   const steps: Array<{ label: string; ok: boolean | null; detail: string }> = [
-    { label: "Entrée en file (test)", ok: true, detail: result.queueId },
+    { label: "Mail programmé (test)", ok: true, detail: result.queueId },
     {
-      label: result.log?.dryRun ? "SMTP (dryRun — simulé)" : "Envoi SMTP",
+      label: result.log?.dryRun ? "Envoi SMTP (simulé)" : "Envoi SMTP",
       ok: sent,
       detail: sent ? (result.messageId ?? "") : (result.lastError ?? result.status),
     },
-    { label: "Journal mail_log", ok: result.log !== null, detail: result.log?.id ?? "non écrit" },
+    { label: "Noté dans les envois", ok: result.log !== null, detail: result.log?.id ?? "non écrit" },
     {
-      label: "Archive IMAP",
+      label: "Copie dans le dossier IMAP",
       ok: result.log?.dryRun ? null : (result.log?.imapArchived ?? false),
-      detail: result.log?.dryRun ? "ignorée en dryRun" : result.log?.imapArchived ? "archivé" : "non archivé (IMAP non configuré ou en échec)",
+      detail: result.log?.dryRun ? "ignorée en simulation" : result.log?.imapArchived ? "archivé" : "non archivé (IMAP non configuré ou en échec)",
     },
-    { label: "PATCH Twenty", ok: null, detail: "jamais pour un test" },
+    { label: "Mise à jour Twenty", ok: null, detail: "jamais pour un test" },
   ];
   return (
     <Card className="p-5 space-y-3">

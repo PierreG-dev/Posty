@@ -5,6 +5,7 @@ import { listQueue } from "@/modules/mailing/repositories/mail-queue-repo";
 import { twentyCompanyUrl } from "@/modules/mailing/services/contact-actions";
 import { ContactsList, type ContactRow } from "@/modules/mailing/ui/contacts-list";
 import { parseContactFilters } from "@/modules/mailing/domain/contact-filters";
+import { mailKindLabel } from "@/modules/mailing/domain/labels";
 
 export const metadata = { title: "Contacts" };
 
@@ -46,7 +47,7 @@ export default async function ContactsPage({
   ]);
   const queuedBy = new Map<string, string>();
   for (const e of pending) {
-    if (!queuedBy.has(e.companyId)) queuedBy.set(e.companyId, e.kind === "sequence" ? `step ${e.sequenceStep}` : "campagne");
+    if (!queuedBy.has(e.companyId)) queuedBy.set(e.companyId, mailKindLabel(e.kind, e.sequenceStep));
   }
 
   const rows: ContactRow[] = items.map((c) => ({

@@ -9,39 +9,38 @@ export const metadata = { title: "Guide" };
 // tâches courantes pas à pas, et règles de sécurité. Page statique.
 
 const PAGES: Array<{ href: string; name: string; what: string; params?: string }> = [
-  { href: "/mailing", name: "Dashboard", what: "Quota du jour, prochain créneau, choses à traiter, santé du worker. Boutons Arrêt d'urgence et dryRun." },
-  { href: "/mailing/inbox", name: "Boîte", what: "Réponses de prospects à traiter (extrait de la réponse), pauses manuelles, hard bounces." },
   {
-    href: "/mailing/queue",
-    name: "File",
-    what: "Mails programmés et leur statut. Sujet et corps sont figés ; la signature est ajoutée à l'envoi.",
-    params: "?status=pending|sending|sent|failed|cancelled · ?q=texte · ?page=N",
+    href: "/mailing",
+    name: "Aujourd'hui",
+    what: "Ce qui est à traiter, mails envoyés aujourd'hui / maximum, prochain envoi, état des tâches automatiques. Boutons « Suspendre les envois » et « Mode simulation ».",
   },
-  {
-    href: "/mailing/log",
-    name: "Journal",
-    what: "Mails réellement partis (source du quota).",
-    params: "?q=email-ou-sujet · ?kind=sequence|seq0|seq1|seq2|campaign · ?unarchived=1 · ?dryrun=1 · ?tests=1 · ?page=N",
-  },
+  { href: "/mailing/inbox", name: "Réponses", what: "Réponses d'écoles à lire (extrait), contacts suspendus à la main, adresses invalides." },
   {
     href: "/mailing/contacts",
     name: "Contacts",
-    what: "Sociétés Twenty : état de séquence, salutation, pause/reprise, historique (bouton chevron).",
+    what: "Écoles de Twenty : où elles en sont dans la séquence, salutation, suspension/reprise, historique (bouton chevron).",
     params: "?q=nom-ou-email · ?statut=PROSPECT|CLIENT|PARTENAIRE · ?etat=AUTO|MANUAL|QUEUED|PAUSED|BOUNCE",
   },
-  { href: "/mailing/campaigns", name: "Campagnes", what: "Envois ponctuels à une sélection de contacts, derrière la séquence dans la file." },
-  { href: "/mailing/sequence", name: "Séquence", what: "Templates des 3 mails (step 0, relances 1 et 2), blocs réutilisables, créneaux, quota, délais." },
-  { href: "/mailing/test", name: "Test d'envoi", what: "Envoie un mail réel (rendu complet + signature) à une adresse choisie. N'affecte ni Twenty, ni le quota, ni les prospects." },
-  { href: "/mailing/settings", name: "Réglages", what: "SMTP, IMAP, Twenty, Pushover, signature HTML, génération des salutations." },
+  {
+    href: "/mailing/envois",
+    name: "Envois",
+    what: "Mails programmés (dans l'ordre de départ), en cours, envoyés, en échec, annulés. Objet et texte sont figés ; la signature est ajoutée à l'envoi.",
+    params:
+      "?vue=programmes|en-cours|envoyes|echecs|annules · ?type=sequence|premier|relance1|relance2|campagne · ?q=texte · ?page=N · (vue envoyes) ?non-archives=1 · ?simulation=1 · ?tests=1",
+  },
+  { href: "/mailing/campaigns", name: "Campagnes", what: "Un même message envoyé à une sélection d'écoles, après les mails de séquence." },
+  { href: "/mailing/sequence", name: "Séquence", what: "Les 3 mails automatiques (premier mail, relance 1, relance 2), blocs réutilisables, heures d'envoi, maximum par jour, délais." },
+  { href: "/mailing/test", name: "Tester un mail", what: "Envoie un vrai mail (rendu complet + signature) à une adresse choisie. N'affecte ni Twenty, ni le maximum du jour, ni les écoles." },
+  { href: "/mailing/settings", name: "Réglages", what: "Mode d'envoi, SMTP, IMAP, Twenty, Pushover, signature HTML, génération des salutations." },
 ];
 
 const TASKS: Array<{ title: string; steps: string[] }> = [
   {
-    title: "Traiter une réponse de prospect",
+    title: "Traiter une réponse d'école",
     steps: [
-      "Ouvrir /mailing/inbox, section « Réponses en attente ».",
+      "Ouvrir /mailing/inbox, section « Réponses à lire ».",
       "Lire l'extrait affiché sous le nom du contact.",
-      "Rendre compte à l'utilisateur et lui demander quoi faire : « Passer en CLIENT » (il devient client dans Twenty) ou « Reprendre la séquence » (les relances reprennent).",
+      "Rendre compte à l'utilisateur et lui demander quoi faire : « Passer en client » (il devient CLIENT dans Twenty) ou « Reprendre la séquence » (les relances reprennent).",
       "Cliquer le bouton choisi par l'utilisateur, confirmer dans la boîte de dialogue, vérifier la notification verte.",
     ],
   },
@@ -49,39 +48,44 @@ const TASKS: Array<{ title: string; steps: string[] }> = [
     title: "Savoir pourquoi un contact n'a pas reçu de mail",
     steps: [
       "Ouvrir /mailing/contacts?q=<nom ou email>.",
-      "Lire la ligne « état de séquence » et les badges (manuel, pause, bounce, en file).",
+      "Lire la ligne d'état de séquence et les badges (suivi manuel, suspendu, a répondu, adresse invalide, programmé).",
       "Cliquer le chevron à gauche du nom pour afficher l'historique (envois, échecs, annulations, réponses).",
-      "Si un envoi est en échec : /mailing/queue?status=failed&q=<email> pour lire l'erreur.",
+      "Si un envoi est en échec : /mailing/envois?vue=echecs&q=<email> pour lire l'erreur.",
     ],
   },
   {
     title: "Vérifier le rendu d'un mail avant un envoi réel",
     steps: [
       "Ouvrir /mailing/test.",
-      "Choisir le mail (step 0, 1, 2 ou une campagne) et un contact modèle.",
-      "Cliquer « Prévisualiser » : sujet, salutation et partie texte s'affichent (rien n'est envoyé).",
+      "Choisir le mail (premier mail, relance 1, relance 2 ou une campagne) et un contact modèle.",
+      "Cliquer « Prévisualiser » : objet, salutation et texte s'affichent (rien n'est envoyé).",
       "Pour un envoi réel, utiliser uniquement l'adresse de l'utilisateur dans « Adresse de test ».",
     ],
   },
   {
     title: "Faire un point quotidien",
     steps: [
-      "Dashboard : lire « Quota du jour », le bandeau « à traiter » et la carte « Santé du worker » (une icône rouge = job en retard ou en échec).",
-      "Boîte : compter les réponses en attente.",
-      "File ?status=failed : lister les échecs et leur erreur.",
+      "Aujourd'hui : lire le bandeau « à traiter », « Envoyés aujourd'hui », « Prochain envoi » et la carte « Tâches automatiques » (une icône rouge = tâche en retard ou en échec).",
+      "Réponses : compter les réponses à lire.",
+      "/mailing/envois?vue=echecs : lister les échecs et leur erreur.",
       "Rendre compte sans rien modifier.",
     ],
   },
 ];
 
+// Vocabulaire affiché ↔ terme technique (code, Twenty, anciennes notifs).
 const GLOSSARY: Array<[string, string]> = [
-  ["Step 0 / 1 / 2", "Premier contact, puis 1re et 2e relance de la séquence automatique."],
-  ["dryRun", "Mode simulation : la file avance et le journal s'écrit, mais aucun mail ne part et Twenty n'est pas modifié."],
-  ["Arrêt d'urgence (paused)", "Plus aucun mail ne part. La file est conservée."],
-  ["Pause d'un contact", "Ce contact ne reçoit plus rien (posée automatiquement quand il répond, ou à la main)."],
-  ["Hard bounce", "Adresse invalide : le contact est sorti de la séquence (isAutoHandled=false dans Twenty)."],
-  ["Auto / manuel", "isAutoHandled dans Twenty : seuls les PROSPECT « auto » reçoivent la séquence."],
-  ["Interrupted", "Envoi interrompu par un arrêt du worker : le mail est peut-être parti, vérifier avant « Réessayer »."],
+  ["Premier mail / Relance 1 / Relance 2", "Les 3 mails de la séquence automatique (step 0, 1, 2 dans le code)."],
+  ["Mode simulation (dryRun)", "Aux heures d'envoi, les mails programmés sont traités et notés comme envoyés, mais aucun ne part et Twenty n'est pas modifié."],
+  ["Envois suspendus (paused)", "Plus aucun mail ne part. Ce qui est programmé est conservé."],
+  ["Programmé (pending)", "Mail prêt, en attente de la prochaine heure d'envoi."],
+  ["Contact suspendu", "Ce contact ne reçoit plus rien (automatiquement quand il répond, ou à la main)."],
+  ["Adresse invalide (hard bounce)", "Le serveur du destinataire a refusé le mail : le contact passe en suivi manuel (isAutoHandled=false dans Twenty)."],
+  ["Suivi automatique / manuel", "isAutoHandled dans Twenty : seuls les prospects en suivi automatique reçoivent la séquence."],
+  ["Maximum par jour (dailyCap)", "Nombre de mails envoyés par jour, tous types confondus. Les relances passent en priorité."],
+  ["Écart entre deux mails (jitter)", "Délai aléatoire entre deux envois."],
+  ["Envoi interrompu (interrupted)", "Le worker s'est arrêté pendant l'envoi : le mail est peut-être parti, vérifier avant « Relancer l'envoi »."],
+  ["Anciennes URLs", "/mailing/queue et /mailing/log redirigent vers /mailing/envois."],
 ];
 
 export default function GuidePage() {
@@ -105,11 +109,11 @@ export default function GuidePage() {
           Règles pour un agent : jamais sans accord explicite de l&apos;utilisateur
         </h2>
         <ul className="list-disc pl-5 space-y-1 text-sm">
-          <li>Désactiver dryRun, ou lever l&apos;arrêt d&apos;urgence (des mails partiraient aux prospects).</li>
-          <li>« Passer en CLIENT », « Réactiver » un bounce, ou « Mettre la campagne en file ».</li>
-          <li>Modifier un template, un bloc, les créneaux, le quota ou les réglages SMTP / IMAP / Twenty.</li>
+          <li>Quitter le mode simulation, ou reprendre des envois suspendus (de vrais mails partiraient aux écoles).</li>
+          <li>« Passer en client », « Réactiver » une adresse invalide, ou « Programmer la campagne ».</li>
+          <li>Modifier un mail de la séquence, un bloc, les heures d&apos;envoi, le maximum par jour ou les réglages SMTP / IMAP / Twenty.</li>
           <li>Envoyer un test à une autre adresse que celle de l&apos;utilisateur.</li>
-          <li>« Réessayer » un envoi marqué « interrupted ».</li>
+          <li>« Relancer l&apos;envoi » d&apos;un mail marqué « Envoi interrompu ».</li>
         </ul>
         <p className="text-sm text-fg-muted">
           Autorisé sans demander : lire toutes les pages, filtrer, rechercher, prévisualiser un mail de test. En cas de

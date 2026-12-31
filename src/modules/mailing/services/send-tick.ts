@@ -265,7 +265,7 @@ export async function processEntry(
       "Posty",
       `🚨 Envoi échoué — ${entry.snapshot.email} — ${msg.slice(0, 120)}`,
       1,
-      `/mailing/queue?status=failed`,
+      `/mailing/envois?vue=echecs`,
     );
     return "failed";
   }
@@ -318,7 +318,7 @@ export async function processEntry(
         "Posty",
         `⚠️ Mail parti, non archivé — ${entry.snapshot.email}`,
         0,
-        `/mailing/log`,
+        `/mailing/envois?vue=envoyes&non-archives=1`,
       );
       // NE JAMAIS renvoyer. On continue vers le PATCH Twenty.
     }
@@ -357,7 +357,7 @@ export async function processEntry(
         "Posty",
         `⚠️ Mail parti, PATCH Twenty échoué — ${entry.snapshot.email}`,
         0,
-        `/mailing/queue`,
+        `/mailing/envois`,
       );
     }
   }
@@ -373,7 +373,7 @@ async function reapStaleSending(now: Date): Promise<void> {
     "Posty",
     `⚠️ ${stale.length} envoi(s) interrompu(s) — à vérifier avant de réessayer`,
     1,
-    `/mailing/queue?status=failed`,
+    `/mailing/envois?vue=echecs`,
   );
 }
 

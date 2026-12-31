@@ -211,7 +211,7 @@ describe("imap-inspect — bounces", () => {
     expect(metas.get("c-ghost")?.bounce?.kind).toBe("hard");
     expect(twentyPatchCalls).toEqual([{ id: "c-ghost", patch: { isAutoHandled: false } }]);
     expect(cancelledForCompany).toEqual(["c-ghost"]);
-    expect(notifyCalls.some((m) => m.includes("Hard bounce"))).toBe(true);
+    expect(notifyCalls.some((m) => m.includes("Adresse invalide"))).toBe(true);
   });
 
   it("3× soft bounces consécutifs → traité comme hard", async () => {

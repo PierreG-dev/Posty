@@ -10,10 +10,11 @@ import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
 import type { TimelineEvent } from "@/modules/mailing/services/contact-timeline";
 import { ContactActionButtons } from "./contact-action-buttons";
 import type { ContactFilters, StateFilter } from "@/modules/mailing/domain/contact-filters";
+import { BOUNCE_LABEL, COMPANY_STATUS_LABEL, TECH_TERM, handlingLabel, stepLabel } from "@/modules/mailing/domain/labels";
 
 export type ContactRow = TwentyCompany & {
   meta: CompanyMeta | null;
-  /** Entrée en file (pending/sending) : « step 1 », « campagne »… */
+  /** Mail programmé (pending/sending) : « Relance 1 », « Campagne »… */
   queued: string | null;
   twentyUrl: string | null;
 };
@@ -94,17 +95,17 @@ export function ContactsList({
         />
         <Select aria-label="Filtrer par statut Twenty" className="w-44" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as CompanyStatus | "ALL")}>
           <option value="ALL">Tous statuts</option>
-          <option value="PROSPECT">PROSPECT</option>
-          <option value="CLIENT">CLIENT</option>
-          <option value="PARTENAIRE">PARTENAIRE</option>
+          <option value="PROSPECT">Prospects</option>
+          <option value="CLIENT">Clients</option>
+          <option value="PARTENAIRE">Partenaires</option>
         </Select>
         <Select aria-label="Filtrer par état" className="w-52" value={stateFilter} onChange={(e) => setStateFilter(e.target.value as StateFilter)}>
           <option value="ALL">Tous états</option>
-          <option value="AUTO">Séquence auto</option>
-          <option value="MANUAL">Gestion manuelle</option>
-          <option value="QUEUED">Mail en file</option>
-          <option value="PAUSED">En pause</option>
-          <option value="BOUNCE">Bounce</option>
+          <option value="AUTO">Suivi automatique</option>
+          <option value="MANUAL">Suivi manuel</option>
+          <option value="QUEUED">Mail programmé</option>
+          <option value="PAUSED">Suspendus</option>
+          <option value="BOUNCE">Adresse invalide / rejet</option>
         </Select>
         <span className="text-xs text-fg-muted ml-auto font-mono">{visible.length} contacts</span>
       </div>
@@ -126,14 +127,14 @@ export function ContactsList({
 }
 
 function sequenceState(row: ContactRow): string {
-  if (row.status !== "PROSPECT") return "hors séquence (statut)";
-  if (!row.isAutoHandled) return "hors séquence (manuel)";
+  if (row.status !== "PROSPECT") return `pas de séquence (${row.status ? COMPANY_STATUS_LABEL[row.status].toLowerCase() : "sans statut"})`;
+  if (!row.isAutoHandled) return "pas de séquence (suivi manuel)";
   if (row.followupCount >= 3) return "séquence terminée";
   if (row.nextFollowupAt) {
     const next = formatParis(new Date(row.nextFollowupAt), "dd/LL/yyyy");
-    return `step ${row.followupCount} prévu à partir du ${next}`;
+    return `${stepLabel(row.followupCount)} prévu à partir du ${next}`;
   }
-  return row.followupCount === 0 ? "premier contact à envoyer" : `step ${row.followupCount} à envoyer`;
+  return `${stepLabel(row.followupCount)} à envoyer`;
 }
 
 function ContactRowView({
@@ -202,11 +203,13 @@ function ContactRowView({
             {row.contactEmail?.primaryEmail ?? <span className="italic">sans email</span>}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            {row.status ? <Badge tone="neutral">{row.status}</Badge> : null}
-            <Badge tone={row.isAutoHandled ? "accent" : "draft"}>{row.isAutoHandled ? "auto" : "manuel"}</Badge>
-            {row.queued ? <Badge tone="queued">en file · {row.queued}</Badge> : null}
-            {paused ? <Badge tone="failed">pause {row.meta?.pausedReason === "reply" ? "réponse" : "manuelle"}</Badge> : null}
-            {row.meta?.bounce ? <Badge tone="failed">{row.meta.bounce.kind} bounce</Badge> : null}
+            {row.status ? <Badge tone="neutral">{COMPANY_STATUS_LABEL[row.status]}</Badge> : null}
+            <Badge tone={row.isAutoHandled ? "accent" : "draft"}>
+              <span title={TECH_TERM.handling}>{handlingLabel(row.isAutoHandled)}</span>
+            </Badge>
+            {row.queued ? <Badge tone="queued">programmé · {row.queued}</Badge> : null}
+            {paused ? <Badge tone="failed">{row.meta?.pausedReason === "reply" ? "a répondu" : "suspendu"}</Badge> : null}
+            {row.meta?.bounce ? <Badge tone="failed">{BOUNCE_LABEL[row.meta.bounce.kind]}</Badge> : null}
           </div>
           <div className="mt-1 text-[11px] text-fg-muted">{sequenceState(row)}</div>
         </div>
@@ -222,7 +225,7 @@ function ContactRowView({
             </Button>
           </div>
           <div className="text-[10px] font-mono text-fg-muted mt-1">
-            {row.meta?.greetingEditedByHuman ? "éditée à la main" : row.meta?.greeting ? "générée par l'IA" : "vide — générée au 1er enfilement"}
+            {row.meta?.greetingEditedByHuman ? "écrite à la main" : row.meta?.greeting ? "générée par l'IA" : "vide — générée avant le premier mail"}
           </div>
         </div>
 

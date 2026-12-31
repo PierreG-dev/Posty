@@ -166,9 +166,9 @@ async function handleBounce(
     await applyHardBounce(companyId, parsed.status, twenty);
     await notify(
       "Posty",
-      `🚨 Hard bounce — ${log.toEmail} (${parsed.status}) — sorti de l'auto`,
+      `🚨 Adresse invalide — ${log.toEmail} (${parsed.status}) — passée en suivi manuel`,
       1,
-      `/mailing/log`,
+      `/mailing/inbox`,
     );
     return "hard";
   }
@@ -179,9 +179,9 @@ async function handleBounce(
     await applyHardBounce(companyId, parsed.status, twenty);
     await notify(
       "Posty",
-      `🚨 3× soft bounce (${parsed.status}) — ${log.toEmail} — sorti de l'auto`,
+      `🚨 3 rejets temporaires (${parsed.status}) — ${log.toEmail} — passée en suivi manuel`,
       1,
-      `/mailing/log`,
+      `/mailing/inbox`,
     );
     return "hard";
   }

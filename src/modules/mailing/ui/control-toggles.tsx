@@ -6,7 +6,7 @@ import { OctagonPause, Play, ShieldCheck, ShieldOff } from "lucide-react";
 import { Button } from "@/modules/shared/ui/primitives";
 import { useFeedback } from "@/modules/shared/ui/feedback";
 
-// Arrêt d'urgence et dryRun directement depuis le dashboard : en cas de
+// Suspension des envois et mode simulation directement depuis l'accueil : en cas de
 // problème, on ne doit pas avoir à chercher dans les réglages.
 export function ControlToggles({ paused, dryRun }: { paused: boolean; dryRun: boolean }) {
   const router = useRouter();
@@ -34,13 +34,13 @@ export function ControlToggles({ paused, dryRun }: { paused: boolean; dryRun: bo
 
   async function togglePaused() {
     if (paused) {
-      await put({ paused: false }, "Envois réactivés : la file partira au prochain créneau.");
+      await put({ paused: false }, "Envois repris : les mails programmés partiront à la prochaine heure d'envoi.");
       return;
     }
     const ok = await confirm({
-      title: "Arrêt d'urgence ?",
-      message: "Plus aucun mail ne part (séquence et campagnes) jusqu'à réactivation. La file est conservée.",
-      confirmLabel: "Tout arrêter",
+      title: "Suspendre tous les envois ?",
+      message: "Plus aucun mail ne part (séquence et campagnes) jusqu'à la reprise. Les mails programmés sont conservés.",
+      confirmLabel: "Suspendre les envois",
       danger: true,
     });
     if (ok) await put({ paused: true }, "Envois suspendus.");
@@ -48,28 +48,34 @@ export function ControlToggles({ paused, dryRun }: { paused: boolean; dryRun: bo
 
   async function toggleDryRun() {
     if (!dryRun) {
-      await put({ dryRun: true }, "dryRun activé : plus rien ne part réellement.");
+      await put({ dryRun: true }, "Mode simulation activé : plus aucun mail réel ne part.");
       return;
     }
     const ok = await confirm({
-      title: "Désactiver dryRun ?",
+      title: "Quitter le mode simulation ?",
       message:
-        "Les prochains créneaux enverront de VRAIS mails aux prospects et patcheront Twenty. Vérifie le rendu avec « Test d'envoi » avant.",
+        "Les prochaines heures d'envoi enverront de VRAIS mails aux écoles et mettront Twenty à jour. Vérifie le rendu avec « Tester un mail » avant.",
       confirmLabel: "Envoyer pour de vrai",
       danger: true,
     });
-    if (ok) await put({ dryRun: false }, "dryRun désactivé : les envois sont réels.");
+    if (ok) await put({ dryRun: false }, "Mode simulation désactivé : les envois sont réels.");
   }
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant={dryRun ? "secondary" : "ghost"} disabled={busy} onClick={() => void toggleDryRun()}>
+      <Button
+        size="sm"
+        variant={dryRun ? "secondary" : "ghost"}
+        disabled={busy}
+        onClick={() => void toggleDryRun()}
+        title={dryRun ? "Mode simulation actif (dryRun) : cliquer pour passer aux envois réels" : "Envois réels : cliquer pour passer en mode simulation (dryRun)"}
+      >
         {dryRun ? <ShieldCheck size={14} strokeWidth={1.5} /> : <ShieldOff size={14} strokeWidth={1.5} />}
-        {dryRun ? "dryRun actif" : "Envois réels"}
+        {dryRun ? "Mode simulation" : "Envois réels"}
       </Button>
       <Button size="sm" variant={paused ? "primary" : "danger"} disabled={busy} onClick={() => void togglePaused()}>
         {paused ? <Play size={14} strokeWidth={1.5} /> : <OctagonPause size={14} strokeWidth={1.5} />}
-        {paused ? "Reprendre les envois" : "Arrêt d'urgence"}
+        {paused ? "Reprendre les envois" : "Suspendre les envois"}
       </Button>
     </div>
   );

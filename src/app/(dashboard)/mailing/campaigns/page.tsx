@@ -18,7 +18,7 @@ const STATUS_TONE: Record<CampaignStatus, "draft" | "queued" | "scheduled" | "pu
 
 const STATUS_LABEL: Record<CampaignStatus, string> = {
   draft: "brouillon",
-  queued: "en file",
+  queued: "programmée",
   sending: "en cours",
   done: "terminée",
   cancelled: "annulée",
@@ -42,10 +42,11 @@ export default async function CampaignsPage() {
       </header>
 
       <p className="text-sm text-fg-muted max-w-2xl">
-        Une campagne s&apos;écoule à travers la même file que la séquence
-        automatique, en priorité 3 : elle passe DERRIÈRE les relances et les
-        premiers contacts. Une campagne de 60 contacts met des semaines à
-        partir — c&apos;est ce qui protège le domaine.
+        Un même message envoyé à une sélection d&apos;écoles. Les mails de
+        campagne partent APRÈS les relances et les premiers mails de la
+        séquence, dans la limite du maximum par jour : une campagne de 60
+        écoles peut mettre plusieurs semaines à partir. C&apos;est ce qui
+        protège la réputation du domaine.
       </p>
 
       {campaigns.length === 0 ? (

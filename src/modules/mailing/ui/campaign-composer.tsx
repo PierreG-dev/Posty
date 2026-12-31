@@ -247,13 +247,13 @@ export function CampaignComposer({
 
   async function doEnqueue() {
     if (dirty) {
-      setError("Enregistre d'abord avant la mise en file.");
+      setError("Enregistre d'abord la campagne avant de la programmer.");
       return;
     }
     const ok = await confirm({
-      title: "Mettre la campagne en file ?",
-      message: `${selectedTargets.length} contact(s) sélectionné(s). L'éligibilité sera revérifiée côté serveur ; la campagne ne sera plus modifiable.`,
-      confirmLabel: "Mettre en file",
+      title: "Programmer la campagne ?",
+      message: `${selectedTargets.length} contact(s) sélectionné(s). Chaque contact est revérifié au moment de programmer ; la campagne ne sera plus modifiable.`,
+      confirmLabel: "Programmer la campagne",
     });
     if (!ok) return;
     setEnqueueing(true);
@@ -265,7 +265,7 @@ export function CampaignComposer({
       });
       const data = await r.json();
       if (!r.ok) {
-        setError(`Mise en file refusée : ${data.error ?? r.status}`);
+        setError(`Programmation refusée : ${data.error ?? r.status}`);
         return;
       }
       setEnqueueReport({
@@ -315,11 +315,11 @@ export function CampaignComposer({
         <Alert tone="info">
           <div className="space-y-1">
             <div className="font-semibold">
-              Campagne mise en file — {enqueueReport.enqueued + enqueueReport.duplicates} entrée(s) présente(s) sur {enqueueReport.candidates} sélectionnée(s).
+              Campagne programmée — {enqueueReport.enqueued + enqueueReport.duplicates} entrée(s) présente(s) sur {enqueueReport.candidates} sélectionnée(s).
             </div>
             <ul className="text-xs font-mono space-y-0.5">
               <li>· {enqueueReport.enqueued} nouvelle(s) entrée(s)</li>
-              <li>· {enqueueReport.duplicates} déjà en file (dédupliqué(s))</li>
+              <li>· {enqueueReport.duplicates} déjà programmé(s) (doublons ignorés)</li>
               <li>· {enqueueReport.noEmail} sans email primaire</li>
               <li>· {enqueueReport.notFound} introuvable(s) côté Twenty</li>
               <li>· {enqueueReport.excluded} exclu(s) par l'audience :</li>
@@ -454,7 +454,7 @@ export function CampaignComposer({
                   ) : excluded && !d ? (
                     <Badge tone="failed">Décision indisponible — recharge</Badge>
                   ) : !c.contactEmail?.primaryEmail ? (
-                    <Badge tone="failed">Sans email — rejeté à l'enfilement</Badge>
+                    <Badge tone="failed">Sans email — sera ignoré</Badge>
                   ) : d?.autoHandledOff ? (
                     <Badge tone="accent">{AUTO_HANDLED_OFF_LABEL}</Badge>
                   ) : null}
@@ -466,7 +466,7 @@ export function CampaignComposer({
         ) : (
           <p className="text-xs text-fg-muted">
             Charge une liste pour cocher les cibles. Les exclusions
-            (PARTENAIRE, pause, bounce, kill-switch, déjà destinataire) sont
+            (partenaires, contacts suspendus, adresses invalides, envois suspendus, déjà destinataires) sont
             appliquées automatiquement et non contournables.
           </p>
         )}
@@ -491,7 +491,7 @@ export function CampaignComposer({
 
       {/* 3. Enregistrer / Prévisualiser / Mettre en file */}
       <Card className="p-5 space-y-4">
-        <h2 className="text-sm font-semibold">3. Aperçu et mise en file</h2>
+        <h2 className="text-sm font-semibold">3. Aperçu et programmation</h2>
 
         <div className="flex items-center gap-2">
           <Button onClick={save} disabled={!dirty}>
@@ -505,7 +505,7 @@ export function CampaignComposer({
             onClick={doEnqueue}
             disabled={enqueueing || sendableCount === 0}
           >
-            {enqueueing ? "Enfilement…" : `Mettre en file (${sendableCount})`}
+            {enqueueing ? "Programmation…" : `Programmer la campagne (${sendableCount})`}
           </Button>
           {savingMsg ? <span className="text-xs text-fg-muted">{savingMsg}</span> : null}
         </div>

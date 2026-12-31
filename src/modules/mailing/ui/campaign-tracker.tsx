@@ -47,7 +47,7 @@ const STATUS_TONE: Record<CampaignStatus, "draft" | "queued" | "scheduled" | "pu
 
 const STATUS_LABEL: Record<CampaignStatus, string> = {
   draft: "brouillon",
-  queued: "en file",
+  queued: "programmée",
   sending: "en cours",
   done: "terminée",
   cancelled: "annulée",
@@ -130,7 +130,7 @@ export function CampaignTracker({ campaign }: Props) {
           />
         </div>
         <div className="grid grid-cols-4 gap-4 text-sm">
-          <StatCell label="En file" value={remaining} />
+          <StatCell label="Programmés" value={remaining} />
           <StatCell label="Envoyés" value={stats.sent} />
           <StatCell label="Annulés" value={stats.cancelled} tone={stats.cancelled > 0 ? "muted" : undefined} />
           <StatCell label="Échecs" value={stats.failed} tone={stats.failed > 0 ? "failed" : undefined} />
@@ -139,13 +139,13 @@ export function CampaignTracker({ campaign }: Props) {
 
       {campaign.enqueueReport ? (
         <Card className="p-5 space-y-2 text-sm">
-          <h2 className="text-sm font-semibold">Rapport de mise en file</h2>
+          <h2 className="text-sm font-semibold">Rapport de programmation</h2>
           <div className="text-xs text-fg-muted">
-            Le {formatParis(new Date(campaign.enqueueReport.at), "dd/LL/yyyy HH:mm")} — sélection {campaign.enqueueReport.candidates}, présent en file {campaign.enqueueReport.enqueued + campaign.enqueueReport.duplicates}.
+            Le {formatParis(new Date(campaign.enqueueReport.at), "dd/LL/yyyy HH:mm")} — sélection {campaign.enqueueReport.candidates}, programmés {campaign.enqueueReport.enqueued + campaign.enqueueReport.duplicates}.
           </div>
           <ul className="text-xs font-mono space-y-0.5 text-fg-muted">
             <li>· <span className="text-fg">{campaign.enqueueReport.enqueued}</span> nouvelle(s) entrée(s)</li>
-            <li>· <span className="text-fg">{campaign.enqueueReport.duplicates}</span> déjà en file (dédupliqué(s))</li>
+            <li>· <span className="text-fg">{campaign.enqueueReport.duplicates}</span> déjà programmé(s) (doublons ignorés)</li>
             <li>· <span className="text-fg">{campaign.enqueueReport.noEmail}</span> sans email primaire</li>
             {typeof campaign.enqueueReport.notFound === "number" ? (
               <li>· <span className="text-fg">{campaign.enqueueReport.notFound}</span> introuvable(s) côté Twenty (getCompany null ou erreur réseau)</li>
@@ -173,7 +173,7 @@ export function CampaignTracker({ campaign }: Props) {
       <Card className="p-5 space-y-4">
         <h2 className="text-sm font-semibold">Contenu envoyé</h2>
         <div className="text-xs text-fg-muted">
-          Lecture seule — la campagne est figée à la mise en file.
+          Lecture seule — la campagne est figée une fois programmée.
         </div>
         <div>
           <div className="text-xs font-mono uppercase tracking-wider text-fg-muted mb-1">Sujet</div>
@@ -209,7 +209,7 @@ export function CampaignTracker({ campaign }: Props) {
       <Card className="p-5 space-y-2 text-sm text-fg-muted">
         <div>Cibles sélectionnées : <span className="font-mono">{campaign.targetCount}</span></div>
         <div>
-          Mise en file :{" "}
+          Programmée le :{" "}
           <span className="font-mono">
             {campaign.queuedAt ? formatParis(new Date(campaign.queuedAt), "dd/LL/yyyy HH:mm") : "—"}
           </span>
@@ -223,8 +223,8 @@ export function CampaignTracker({ campaign }: Props) {
           </div>
         ) : null}
         <div className="pt-2">
-          <Link href="/mailing/queue?kind=campaign" className="text-accent hover:underline">
-            Voir les entrées dans la file →
+          <Link href="/mailing/envois?type=campagne" className="text-accent hover:underline">
+            Voir les mails de campagne programmés →
           </Link>
         </div>
       </Card>

@@ -9,8 +9,9 @@ import { countMeta } from "@/modules/mailing/repositories/company-meta-repo";
 import { getJobHealth, type JobHealthRow } from "@/modules/mailing/services/job-health";
 import { computeNextSlot } from "@/modules/mailing/domain/schedule";
 import { ControlToggles } from "@/modules/mailing/ui/control-toggles";
+import { MODE_LABEL, TECH_TERM } from "@/modules/mailing/domain/labels";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Aujourd'hui" };
 
 export const dynamic = "force-dynamic";
 
@@ -35,30 +36,31 @@ export default async function MailingDashboardPage() {
 
   const todo: Array<{ href: string; tone: "warning" | "danger" | "info"; text: string }> = [];
   if (replies > 0) todo.push({ href: "/mailing/inbox", tone: "warning", text: `${replies} réponse${replies > 1 ? "s" : ""} à traiter` });
-  if (failed > 0) todo.push({ href: "/mailing/queue?status=failed", tone: "danger", text: `${failed} envoi${failed > 1 ? "s" : ""} en échec` });
+  if (failed > 0) todo.push({ href: "/mailing/envois?vue=echecs", tone: "danger", text: `${failed} envoi${failed > 1 ? "s" : ""} en échec` });
   if (missed.length > 0) todo.push({ href: "#sante", tone: "danger", text: `${missed.length} job${missed.length > 1 ? "s" : ""} en retard` });
-  if (hardBounces > 0) todo.push({ href: "/mailing/inbox", tone: "info", text: `${hardBounces} hard bounce${hardBounces > 1 ? "s" : ""}` });
+  if (hardBounces > 0) todo.push({ href: "/mailing/inbox", tone: "info", text: hardBounces > 1 ? `${hardBounces} adresses invalides` : "1 adresse invalide" });
 
   return (
     <div className="p-8 space-y-6 max-w-5xl">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Mail size={22} strokeWidth={1.5} className="text-accent" />
-          <h1 className="text-xl font-semibold">Prospection</h1>
-          {settings.dryRun ? <Badge tone="queued">dryRun</Badge> : null}
-          {settings.paused ? <Badge tone="failed">en pause</Badge> : null}
+          <h1 className="text-xl font-semibold">Aujourd&apos;hui</h1>
+          {settings.dryRun ? <Badge tone="queued">{MODE_LABEL.dryRun}</Badge> : null}
+          {settings.paused ? <Badge tone="failed">{MODE_LABEL.paused}</Badge> : null}
         </div>
         <ControlToggles paused={settings.paused} dryRun={settings.dryRun} />
       </header>
 
       {settings.paused ? (
         <Alert tone="danger">
-          Arrêt d&apos;urgence actif : aucun mail ne part tant que les envois ne sont pas repris. La file est conservée.
+          <b>Envois suspendus</b> : aucun mail ne part tant que les envois ne sont pas repris. Ce qui est programmé est
+          conservé.
         </Alert>
       ) : settings.dryRun ? (
         <Alert tone="warning">
-          dryRun actif : les créneaux consomment la file et écrivent le journal, mais aucun mail ne part et Twenty n&apos;est pas
-          modifié.
+          <b>Mode simulation</b> : aux heures d&apos;envoi, les mails programmés sont traités et notés comme envoyés, mais
+          aucun ne part réellement et Twenty n&apos;est pas modifié.
         </Alert>
       ) : null}
 
@@ -81,14 +83,15 @@ export default async function MailingDashboardPage() {
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">Quota du jour</div>
+            <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">Envoyés aujourd&apos;hui</div>
             <div className="font-mono text-2xl mt-1">
               {sentToday.total}
               <span className="text-fg-muted">/{settings.dailyCap}</span>
+              <span className="text-xs text-fg-muted font-sans ml-2">max par jour</span>
             </div>
           </div>
           <div className="text-right">
-            <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">Prochain créneau</div>
+            <div className="text-xs font-mono uppercase tracking-wider text-fg-muted">Prochain envoi</div>
             <div className="font-mono text-sm mt-1">
               {nextSlot ? nextSlot.setLocale("fr").toFormat("cccc dd LLL HH:mm") : "—"}
             </div>
@@ -99,22 +102,22 @@ export default async function MailingDashboardPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs font-mono uppercase tracking-wider text-fg-muted">
-                <th className="text-left font-normal pb-2">Catégorie</th>
+                <th className="text-left font-normal pb-2">Type</th>
                 <th className="text-right font-normal pb-2 w-24">Envoyés</th>
-                <th className="text-right font-normal pb-2 w-24">En attente</th>
+                <th className="text-right font-normal pb-2 w-24">Programmés</th>
               </tr>
             </thead>
             <tbody className="font-mono">
               <tr>
                 <td className="py-1">
-                  Relances <span className="text-fg-muted text-xs">(step 1 · 2)</span>
+                  Relances <span className="text-fg-muted text-xs">(relance 1 et 2)</span>
                 </td>
                 <td className="text-right">{sentToday.byPriority.p1}</td>
                 <td className="text-right">{pending.byPriority.p1}</td>
               </tr>
               <tr>
                 <td className="py-1">
-                  Premiers contacts <span className="text-fg-muted text-xs">(step 0)</span>
+                  Premiers mails
                 </td>
                 <td className="text-right">{sentToday.byPriority.p2}</td>
                 <td className="text-right">{pending.byPriority.p2}</td>
@@ -132,36 +135,37 @@ export default async function MailingDashboardPage() {
             </tbody>
           </table>
           <p className="text-xs text-fg-muted mt-3">
-            Les <b>relances</b> sortent quoi qu&apos;il arrive (elles comptent dans le total). Les <b>premiers contacts</b>{" "}
-            et <b>campagnes</b> attendent qu&apos;il reste du quota.
+            Les <b>relances</b> partent en priorité, même si le maximum du jour est atteint (elles comptent dans le total). Les{" "}
+            <b>premiers mails</b> puis les <b>campagnes</b> utilisent ce qu&apos;il reste.
           </p>
         </div>
 
         <div className="border-t border-border pt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="text-fg-muted">
-            Créneaux <span className="font-mono text-fg">{jours}</span> · séquence{" "}
-            <span className="font-mono text-fg">+{settings.sequence.delays.join("j / +")}j</span> · jitter{" "}
+            Heures d&apos;envoi <span className="font-mono text-fg">{jours}</span> · relances à{" "}
+            <span className="font-mono text-fg">+{settings.sequence.delays.join(" j / +")} j</span> ·{" "}
+            <span title={TECH_TERM.jitter}>écart entre deux mails</span>{" "}
             <span className="font-mono text-fg">
-              {settings.jitter.minSeconds}–{settings.jitter.maxSeconds}s
+              {settings.jitter.minSeconds}–{settings.jitter.maxSeconds} s
             </span>
             {sending > 0 ? (
               <>
                 {" · "}
-                <Link href="/mailing/queue?status=sending" className="text-scheduled hover:underline">
+                <Link href="/mailing/envois?vue=en-cours" className="text-scheduled hover:underline">
                   {sending} en cours d&apos;envoi
                 </Link>
               </>
             ) : null}
           </span>
-          <Link href="/mailing/queue" className="text-accent hover:underline">
-            Voir la file →
+          <Link href="/mailing/envois" className="text-accent hover:underline">
+            Voir les envois programmés →
           </Link>
         </div>
       </Card>
 
       <Card className="p-5 space-y-3" >
         <div id="sante" className="text-xs font-mono uppercase tracking-wider text-fg-muted">
-          Santé du worker
+          Tâches automatiques
         </div>
         <ul className="divide-y divide-border">
           {health.map((h) => (

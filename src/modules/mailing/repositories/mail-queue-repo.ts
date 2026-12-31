@@ -94,6 +94,7 @@ export interface ListQueueQuery {
   status?: MailQueueStatus | MailQueueStatus[];
   companyId?: string;
   kind?: MailQueueKind;
+  sequenceStep?: number;
   /** true = uniquement les tests ; false = sans les tests ; absent = tout. */
   test?: boolean;
   /** Recherche (insensible à la casse) : nom, email, sujet. */
@@ -111,6 +112,7 @@ function queueFilter(query: ListQueueQuery): Record<string, unknown> {
   }
   if (query.companyId) filter.companyId = query.companyId;
   if (query.kind) filter.kind = query.kind;
+  if (query.sequenceStep !== undefined) filter.sequenceStep = query.sequenceStep;
   if (query.test === true) filter.test = true;
   else if (query.test === false) filter.test = { $ne: true };
   const q = query.q?.trim();

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { cn } from "./cn";
 import { X } from "lucide-react";
 
@@ -215,6 +216,41 @@ export function Tabs<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+// --- LinkTabs (onglets = liens : l'état reste dans l'URL) -------------------
+
+export function LinkTabs({
+  tabs,
+  className,
+  label,
+}: {
+  tabs: Array<{ href: string; label: React.ReactNode; active: boolean; count?: number; tone?: "failed" }>;
+  className?: string;
+  label: string;
+}) {
+  return (
+    <nav aria-label={label} className={cn("flex flex-wrap items-center gap-1 border-b border-border", className)}>
+      {tabs.map((t) => (
+        <Link
+          key={t.href}
+          href={t.href}
+          aria-current={t.active ? "page" : undefined}
+          className={cn(
+            "px-3 py-2 text-sm border-b-2 -mb-px transition-colors flex items-center gap-2",
+            t.active ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg",
+          )}
+        >
+          <span>{t.label}</span>
+          {typeof t.count === "number" ? (
+            <span className={cn("text-xs font-mono", t.tone === "failed" && t.count > 0 ? "text-failed" : "text-fg-muted")}>
+              {t.count}
+            </span>
+          ) : null}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

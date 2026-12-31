@@ -39,7 +39,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const existing = await getCampaign(id);
     if (!existing) return NextResponse.json({ error: "Introuvable" }, { status: 404 });
     return NextResponse.json(
-      { error: "Campagne verrouillée : elle a déjà été mise en file." },
+      { error: "Campagne verrouillée : elle a déjà été programmée." },
       { status: 409 },
     );
   }

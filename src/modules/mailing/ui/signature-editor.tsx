@@ -69,7 +69,7 @@ export function SignatureEditor({ value, onChange, defaultTestTo }: Props) {
         )}
       </div>
       <p className="text-xs text-fg-muted">
-        Ajoutée à l&apos;envoi, y compris aux mails déjà en file. Avec une signature active, chaque mail part
+        Ajoutée au moment de l&apos;envoi, y compris aux mails déjà programmés. Avec une signature active, chaque mail part
         en <span className="font-mono">multipart/alternative</span> : une version texte (corps + signature texte)
         et une version HTML. Sans signature, les mails restent en texte brut.
       </p>

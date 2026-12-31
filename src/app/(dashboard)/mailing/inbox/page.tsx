@@ -4,7 +4,7 @@ import { Alert, Badge, Card } from "@/modules/shared/ui/primitives";
 import { loadInbox, type InboxRow } from "@/modules/mailing/services/contact-actions";
 import { ContactActionButtons, type ContactAction } from "@/modules/mailing/ui/contact-action-buttons";
 
-export const metadata = { title: "Boîte — actions à traiter" };
+export const metadata = { title: "Réponses" };
 
 export const dynamic = "force-dynamic";
 
@@ -17,12 +17,17 @@ export default async function MailingInboxPage() {
     <div className="p-8 space-y-8 max-w-5xl">
       <header className="flex items-center gap-3">
         <Inbox size={22} strokeWidth={1.5} className="text-accent" />
-        <h1 className="text-xl font-semibold">Boîte — actions à traiter</h1>
+        <h1 className="text-xl font-semibold">Réponses et contacts à traiter</h1>
       </header>
 
       {twentyError ? <Alert tone="warning">{twentyError}</Alert> : null}
 
-      <Section title="Réponses en attente" count={replies.length} empty="Aucune réponse en attente. Tout est calme.">
+      <Section
+        title="Réponses à lire"
+        count={replies.length}
+        hint="La séquence de ces écoles est suspendue depuis leur réponse. Choisis : passer en client, ou reprendre les relances."
+        empty="Aucune réponse en attente. Tout est calme."
+      >
         {replies.map((r) => (
           <ContactCard key={r.meta.companyId} row={r} actions={["promote", "resume"]}>
             {r.meta.lastReply ? (
@@ -45,7 +50,7 @@ export default async function MailingInboxPage() {
       </Section>
 
       {manualPauses.length > 0 ? (
-        <Section title="Pauses manuelles" count={manualPauses.length}>
+        <Section title="Suspendus à la main" count={manualPauses.length} hint="Ils ne reçoivent plus aucun mail automatique jusqu'à la reprise.">
           {manualPauses.map((r) => (
             <ContactCard key={r.meta.companyId} row={r} actions={["resume"]} />
           ))}
@@ -53,13 +58,17 @@ export default async function MailingInboxPage() {
       ) : null}
 
       {hardBounces.length > 0 ? (
-        <Section title="Hard bounces" count={hardBounces.length}>
+        <Section
+          title="Adresses invalides"
+          count={hardBounces.length}
+          hint="Le serveur du destinataire a refusé le mail. Corrige l'adresse dans Twenty, puis réactive le contact."
+        >
           {hardBounces.map((r) => (
             <ContactCard key={r.meta.companyId} row={r} actions={["reactivate"]}>
               <div className="mt-1 text-xs text-fg-muted font-mono">
                 {r.meta.bounce?.lastCode ?? "—"}
                 {r.meta.bounce?.lastAt ? ` · ${formatParis(r.meta.bounce.lastAt, "dd/LL/yyyy HH:mm")}` : ""}
-                {" · sorti de l'auto (isAutoHandled=false)"}
+                {" · passé en suivi manuel"}
               </div>
             </ContactCard>
           ))}
@@ -72,11 +81,13 @@ export default async function MailingInboxPage() {
 function Section({
   title,
   count,
+  hint,
   empty,
   children,
 }: {
   title: string;
   count: number;
+  hint?: string;
   empty?: string;
   children: React.ReactNode;
 }) {
@@ -85,6 +96,7 @@ function Section({
       <h2 className="text-sm font-mono uppercase tracking-wider text-fg-muted">
         {title} ({count})
       </h2>
+      {hint && count > 0 ? <p className="text-xs text-fg-muted -mt-1">{hint}</p> : null}
       {count === 0 && empty ? <Alert tone="info">{empty}</Alert> : <div className="space-y-3">{children}</div>}
     </section>
   );

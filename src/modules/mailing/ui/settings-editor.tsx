@@ -93,18 +93,18 @@ export function SettingsEditor({ initialSettings, twentyConfigured, pushover }: 
 
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-medium">Contrôle</h2>
+          <h2 className="font-medium">Mode d&apos;envoi</h2>
         </div>
         <div className="flex items-center gap-6">
           <Checkbox
             checked={s.paused}
             onChange={(e) => setS({ ...s, paused: e.target.checked })}
-            label={<span>Pause globale <span className="text-fg-muted">(arrêt d&apos;urgence)</span></span>}
+            label={<span>Suspendre les envois <span className="text-fg-muted">(plus aucun mail ne part)</span></span>}
           />
           <Checkbox
             checked={s.dryRun}
             onChange={(e) => setS({ ...s, dryRun: e.target.checked })}
-            label={<span>dryRun <span className="text-fg-muted">(rien ne part réellement)</span></span>}
+            label={<span>Mode simulation <span className="text-fg-muted">(aucun mail réel ne part, Twenty n&apos;est pas modifié)</span></span>}
           />
         </div>
       </Card>

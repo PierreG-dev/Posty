@@ -1,6 +1,7 @@
 import { listQueue } from "@/modules/mailing/repositories/mail-queue-repo";
 import { listLogs } from "@/modules/mailing/repositories/mail-log-repo";
 import { getMeta } from "@/modules/mailing/repositories/company-meta-repo";
+import { BOUNCE_LABEL, mailKindLabel } from "@/modules/mailing/domain/labels";
 
 // Historique d'un contact (page Contacts, ligne dépliée) : file + journal +
 // état Posty, fusionnés du plus récent au plus ancien.
@@ -18,8 +19,7 @@ export async function getContactTimeline(companyId: string): Promise<TimelineEve
     listLogs({ companyId, includeDryRun: true, pageSize: 100 }),
     getMeta(companyId),
   ]);
-  const what = (e: { kind: string; sequenceStep: number | null }) =>
-    e.kind === "sequence" ? `step ${e.sequenceStep}` : "campagne";
+  const what = (e: { kind: "sequence" | "campaign"; sequenceStep: number | null }) => mailKindLabel(e.kind, e.sequenceStep);
 
   const events: TimelineEvent[] = [];
   for (const e of queue) {
@@ -29,7 +29,7 @@ export async function getContactTimeline(companyId: string): Promise<TimelineEve
       kind: e.status === "failed" ? "failed" : e.status === "cancelled" ? "cancelled" : "queued",
       label:
         e.status === "pending"
-          ? `En file — ${what(e)}`
+          ? `Programmé — ${what(e)}`
           : e.status === "sending"
             ? `Envoi en cours — ${what(e)}`
             : e.status === "failed"
@@ -42,7 +42,7 @@ export async function getContactTimeline(companyId: string): Promise<TimelineEve
     events.push({
       at: l.sentAt.toISOString(),
       kind: "sent",
-      label: `Envoyé — ${what(l)}${l.dryRun ? " (dryRun)" : ""}`,
+      label: `Envoyé — ${what(l)}${l.dryRun ? " (simulé)" : ""}`,
       detail: l.subject,
     });
   }
@@ -53,7 +53,7 @@ export async function getContactTimeline(companyId: string): Promise<TimelineEve
     events.push({
       at: meta.bounce.lastAt.toISOString(),
       kind: "bounce",
-      label: `${meta.bounce.kind === "hard" ? "Hard" : "Soft"} bounce${meta.bounce.count > 1 ? ` ×${meta.bounce.count}` : ""}`,
+      label: `${BOUNCE_LABEL[meta.bounce.kind]}${meta.bounce.count > 1 ? ` ×${meta.bounce.count}` : ""}`,
       detail: meta.bounce.lastCode,
     });
   }

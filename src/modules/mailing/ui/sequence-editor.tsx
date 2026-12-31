@@ -7,6 +7,7 @@ import type { MailTemplate, SequenceStep } from "@/modules/mailing/domain/mail-t
 import type { MailBlock } from "@/modules/mailing/domain/mail-blocks";
 import { renderTemplate, renderSubject, TemplateRenderError } from "@/modules/mailing/domain/render-template";
 import { useFeedback } from "@/modules/shared/ui/feedback";
+import { SETTING_LABEL, stepLabel } from "@/modules/mailing/domain/labels";
 
 const DAYS_FR = ["", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 
@@ -78,7 +79,7 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
         body: JSON.stringify(t),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setMsg(`Template step ${t.step} enregistré`);
+      setMsg(`« ${stepLabel(t.step)} » enregistré`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -91,7 +92,8 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
       <header>
         <h1 className="text-xl font-semibold">Séquence automatique</h1>
         <p className="text-sm text-fg-muted mt-1">
-          Les 3 mails de séquence, les délais entre relances, les jours d&apos;envoi, le plafond et le jitter.
+          Les 3 mails envoyés automatiquement à chaque école (premier mail puis deux relances), le délai entre eux et les
+          heures d&apos;envoi.
         </p>
       </header>
 
@@ -100,14 +102,14 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
 
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-medium">Cadence d&apos;envoi</h2>
+          <h2 className="font-medium">Rythme d&apos;envoi</h2>
           <Button size="sm" variant="primary" onClick={saveSettings} disabled={busy}>
             Enregistrer
           </Button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Field label="Plafond par jour" hint="Tous types confondus (relances + premiers + campagnes).">
+          <Field label={SETTING_LABEL.dailyCap} hint="Tous types confondus (relances, premiers mails, campagnes).">
             <Input
               type="number"
               min={1}
@@ -116,7 +118,7 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
               onChange={(e) => setSettings({ ...settings, dailyCap: Number(e.target.value) })}
             />
           </Field>
-          <Field label="Jitter min (s)">
+          <Field label="Écart min. entre deux mails (s)" hint="Un délai aléatoire entre deux envois rend l'envoi plus naturel.">
             <Input
               type="number"
               min={0}
@@ -127,7 +129,7 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
               })}
             />
           </Field>
-          <Field label="Jitter max (s)">
+          <Field label="Écart max. entre deux mails (s)">
             <Input
               type="number"
               min={0}
@@ -140,29 +142,35 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
           </Field>
         </div>
 
-        <Field label="Délais séquence (jours) — step 0→1, 1→2">
-          <div className="flex gap-2">
+        <Field label="Délai avant chaque relance (jours)">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
             {settings.sequence.delays.map((d, i) => (
-              <Input
-                key={i}
-                type="number"
-                min={0}
-                value={d}
-                onChange={(e) => {
-                  const copy = [...settings.sequence.delays];
-                  copy[i] = Number(e.target.value);
-                  setSettings({ ...settings, sequence: { ...settings.sequence, delays: copy } });
-                }}
-              />
+              <label key={i} className="flex items-center gap-2">
+                <span>{`${stepLabel(i)} → ${stepLabel(i + 1)}`}</span>
+                <Input
+                  type="number"
+                  min={0}
+                  className="w-20"
+                  aria-label={`Jours entre « ${stepLabel(i)} » et « ${stepLabel(i + 1)} »`}
+                  value={d}
+                  onChange={(e) => {
+                    const copy = [...settings.sequence.delays];
+                    copy[i] = Number(e.target.value);
+                    setSettings({ ...settings, sequence: { ...settings.sequence, delays: copy } });
+                  }}
+                />
+                <span>j</span>
+              </label>
             ))}
           </div>
         </Field>
 
-        <Field label="Créneaux d'envoi (jour de la semaine + heure HH:MM)">
+        <Field label="Heures d'envoi (jour de la semaine + heure)">
           <div className="space-y-2">
             {settings.sendDays.map((d, i) => (
               <div key={i} className="flex items-center gap-2">
                 <select
+                  aria-label={`Jour d'envoi ${i + 1}`}
                   className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-fg"
                   value={d.dayOfWeek}
                   onChange={(e) => {
@@ -177,6 +185,7 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
                 </select>
                 <Input
                   type="time"
+                  aria-label={`Heure d'envoi ${i + 1}`}
                   value={d.time}
                   onChange={(e) => {
                     const copy = [...settings.sendDays];
@@ -188,6 +197,7 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
                   size="sm"
                   variant="ghost"
                   onClick={() => setSettings({ ...settings, sendDays: settings.sendDays.filter((_, j) => j !== i) })}
+                  aria-label={`Retirer l'heure d'envoi ${i + 1}`}
                 >
                   Retirer
                 </Button>
@@ -197,7 +207,7 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
               size="sm"
               onClick={() => setSettings({ ...settings, sendDays: [...settings.sendDays, { dayOfWeek: 2, time: "10:30" }] })}
             >
-              + Ajouter un créneau
+              + Ajouter une heure d'envoi
             </Button>
           </div>
         </Field>
@@ -247,25 +257,24 @@ function TemplateEditor({
     }
   }, [tpl, blocks]);
 
-  const label = tpl.step === 0 ? "Premier contact" : tpl.step === 1 ? "Relance 1" : "Relance 2";
+  const label = stepLabel(tpl.step);
 
   return (
     <Card className="p-5 space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Badge tone="accent">step {tpl.step}</Badge>
           <h2 className="font-medium">{label}</h2>
         </div>
         <Button size="sm" variant="primary" onClick={onSave} disabled={busy}>
-          Enregistrer ce template
+          Enregistrer ce mail
         </Button>
       </div>
 
-      <Field label="Sujet">
+      <Field label="Objet">
         <Input value={tpl.subject} onChange={(e) => onChange({ ...tpl, subject: e.target.value })} />
       </Field>
 
-      <Field label="Corps" hint="Utilise {{GREETING}} pour la salutation et {{BLOCK:nom}} pour insérer un bloc.">
+      <Field label="Message" hint="{{GREETING}} est remplacé par la salutation du contact ; {{BLOCK:nom}} insère un bloc réutilisable.">
         <Textarea
           rows={10}
           value={tpl.body}
@@ -274,7 +283,7 @@ function TemplateEditor({
         />
       </Field>
 
-      <Field label="Blocs à appender (signature, footer…)">
+      <Field label="Blocs ajoutés à la fin du message">
         <div className="flex flex-wrap gap-2">
           {blocks.length === 0 ? (
             <p className="text-xs text-fg-muted">Aucun bloc — crée-en un plus bas.</p>
