@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { getCampaign, refreshCampaignStats } from "@/modules/mailing/repositories/campaigns-repo";
 import { listBlocks, listBlocksByIds } from "@/modules/mailing/repositories/mail-blocks-repo";
 import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-repo";
+import { countPendingBreakdown } from "@/modules/mailing/repositories/mail-queue-repo";
+import { parseCampaignStep } from "@/modules/mailing/domain/campaign-steps";
 import { CampaignComposer } from "@/modules/mailing/ui/campaign-composer";
 import { CampaignTracker } from "@/modules/mailing/ui/campaign-tracker";
 
@@ -11,15 +13,18 @@ export const dynamic = "force-dynamic";
 
 export default async function CampaignDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const sp = await searchParams;
   const campaign = await getCampaign(id);
   if (!campaign) notFound();
 
   if (campaign.status === "draft") {
-    const [blocks, settings] = await Promise.all([listBlocks(), getMailSettings()]);
+    const [blocks, settings, pending] = await Promise.all([listBlocks(), getMailSettings(), countPendingBreakdown()]);
     return (
       <CampaignComposer
         campaign={{
@@ -33,8 +38,10 @@ export default async function CampaignDetailPage({
         blocks={blocks.map((b) => ({ _id: b._id, name: b.name, kind: b.kind, content: b.content }))}
         settingsHint={{
           dailyCap: settings.dailyCap,
-          sendDaysPerWeek: settings.sendDays.length,
+          sendDays: settings.sendDays,
+          pendingAhead: pending.total,
         }}
+        initialStep={parseCampaignStep(sp.etape)}
       />
     );
   }

@@ -28,7 +28,12 @@ const PAGES: Array<{ href: string; name: string; what: string; params?: string }
     params:
       "?vue=programmes|en-cours|envoyes|echecs|annules · ?type=sequence|premier|relance1|relance2|campagne · ?q=texte · ?page=N · (vue envoyes) ?non-archives=1 · ?simulation=1 · ?tests=1",
   },
-  { href: "/mailing/campaigns", name: "Campagnes", what: "Un même message envoyé à une sélection d'écoles, après les mails de séquence." },
+  {
+    href: "/mailing/campaigns",
+    name: "Campagnes",
+    what: "Un même message envoyé à une sélection d'écoles, après les mails de séquence. Assistant en 3 étapes (message, destinataires, vérifier), avec estimation de durée.",
+    params: "/mailing/campaigns/<id>?etape=message|destinataires|verifier",
+  },
   {
     href: "/mailing/sequence",
     name: "Séquence",

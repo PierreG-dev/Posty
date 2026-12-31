@@ -5,17 +5,16 @@ import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Textarea } from "@/modules/shared/ui/primitives";
 import { EXCLUSION_LABELS, AUTO_HANDLED_OFF_LABEL } from "@/modules/mailing/services/campaigns-audience";
 import type { ExclusionReason } from "@/modules/mailing/domain/campaigns";
-import { formatParis } from "@/modules/shared/luxon";
+import { estimateCampaign } from "@/modules/mailing/domain/schedule";
+import type { SendDay } from "@/modules/mailing/domain/mail-settings";
+import { CAMPAIGN_STEPS, CAMPAIGN_STEP_LABEL, type CampaignStep } from "@/modules/mailing/domain/campaign-steps";
 import { useFeedback } from "@/modules/shared/ui/feedback";
 
-// Composer d'une campagne : sujet, corps, blocs, cibles, aperçu, mise en file.
-//
-// Simplifications de conception :
-//   - Un seul écran, sections dépliables. Les données passent d'une section à
-//     la suivante sans routage : évite le pattern « brouillon multi-étapes »
-//     qui casse à la moindre erreur.
-//   - Édition libre tant que status === 'draft'. Une fois queued, l'écran de
-//     tracking prend le relais (voir /mailing/campaigns/[id]).
+// Assistant de campagne en 3 étapes (?etape=message|destinataires|verifier) :
+// le message, les écoles, puis la vérification (estimation de durée, exclus,
+// aperçu, test) avant de programmer. Un seul composant, un seul état : passer
+// d'une étape à l'autre ne perd rien. Édition libre tant que status ===
+// 'draft' ; une fois programmée, l'écran de suivi prend le relais.
 
 interface Block {
   _id: string;
@@ -66,17 +65,21 @@ export interface CampaignDraft {
 
 export interface CampaignSettingsHint {
   dailyCap: number;
-  sendDaysPerWeek: number;
+  sendDays: SendDay[];
+  /** Mails déjà programmés (hors tests), qui partiront avant la campagne. */
+  pendingAhead: number;
 }
 
 export function CampaignComposer({
   campaign,
   blocks,
   settingsHint,
+  initialStep,
 }: {
   campaign: CampaignDraft;
   blocks: Block[];
   settingsHint: CampaignSettingsHint;
+  initialStep: CampaignStep;
 }) {
   const { confirm } = useFeedback();
   const router = useRouter();
@@ -306,23 +309,85 @@ export function CampaignComposer({
 
   const excludedInSelection = selectedTargets.length - eligibleCount;
   const sendableCount = eligibleCount - noEmailInSelection;
-  const endEstimate = estimateEnd(sendableCount, settingsHint);
+  const estimate = React.useMemo(
+    () =>
+      estimateCampaign({
+        count: sendableCount,
+        ahead: settingsHint.pendingAhead,
+        dailyCap: settingsHint.dailyCap,
+        sendDays: settingsHint.sendDays,
+        now: new Date(),
+      }),
+    [sendableCount, settingsHint],
+  );
+
+  // Exclus de la sélection, regroupés par motif (étape 3).
+  const excludedByReason = React.useMemo(() => {
+    const out = new Map<string, number>();
+    for (const id of selectedTargets) {
+      const d = decisions.get(id);
+      if (!d || d.eligible) continue;
+      const label = d.reason ? EXCLUSION_LABELS[d.reason] : "décision indisponible";
+      out.set(label, (out.get(label) ?? 0) + 1);
+    }
+    return out;
+  }, [selectedTargets, decisions]);
+
+  const [step, setStep] = React.useState<CampaignStep>(initialStep);
+  React.useEffect(() => {
+    window.history.replaceState(null, "", `/mailing/campaigns/${campaign._id}?etape=${step}`);
+  }, [step, campaign._id]);
+
+  const messageOk = name.trim().length > 0 && subject.trim().length > 0 && body.trim().length > 0;
+
+  async function goVerify() {
+    if (dirty) await save();
+    setStep("verifier");
+  }
 
   return (
     <div className="p-8 space-y-6 max-w-5xl">
+      <header className="space-y-3">
+        <h1 className="text-xl font-semibold">{name || "Nouvelle campagne"}</h1>
+        <nav aria-label="Étapes de la campagne" className="flex flex-wrap items-center gap-2 text-sm">
+          {CAMPAIGN_STEPS.map((s, i) => (
+            <React.Fragment key={s}>
+              {i > 0 ? <span className="text-fg-muted" aria-hidden>──</span> : null}
+              <button
+                type="button"
+                onClick={() => (s === "verifier" ? void goVerify() : setStep(s))}
+                disabled={(s !== "message" && !messageOk) || (s === "verifier" && sendableCount === 0)}
+                aria-current={step === s ? "step" : undefined}
+                className={
+                  step === s
+                    ? "rounded-md border border-accent bg-accent/15 px-3 py-1.5 font-medium"
+                    : "rounded-md border border-border px-3 py-1.5 text-fg-muted hover:text-fg disabled:opacity-40"
+                }
+              >
+                {i + 1}. {CAMPAIGN_STEP_LABEL[s]}
+              </button>
+            </React.Fragment>
+          ))}
+          <span className="ml-auto text-xs text-fg-muted">
+            {dirty ? <span className="text-accent">● non enregistré</span> : savingMsg ?? "Brouillon enregistré"}
+          </span>
+        </nav>
+      </header>
+
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {enqueueReport ? (
         <Alert tone="info">
           <div className="space-y-1">
             <div className="font-semibold">
-              Campagne programmée — {enqueueReport.enqueued + enqueueReport.duplicates} entrée(s) présente(s) sur {enqueueReport.candidates} sélectionnée(s).
+              Campagne programmée — {enqueueReport.enqueued + enqueueReport.duplicates} mail(s) programmé(s) sur {enqueueReport.candidates}{" "}
+              école(s) sélectionnée(s).
             </div>
             <ul className="text-xs font-mono space-y-0.5">
-              <li>· {enqueueReport.enqueued} nouvelle(s) entrée(s)</li>
+              <li>· {enqueueReport.enqueued} nouveau(x)</li>
               <li>· {enqueueReport.duplicates} déjà programmé(s) (doublons ignorés)</li>
-              <li>· {enqueueReport.noEmail} sans email primaire</li>
-              <li>· {enqueueReport.notFound} introuvable(s) côté Twenty</li>
-              <li>· {enqueueReport.excluded} exclu(s) par l'audience :</li>
+              <li>· {enqueueReport.noEmail} sans email</li>
+              <li>· {enqueueReport.notFound} introuvable(s) dans Twenty</li>
+              <li>· {enqueueReport.excluded} exclu(s) :</li>
               {Object.entries(enqueueReport.excludedByReason).map(([reason, n]) => (
                 <li key={reason} className="pl-4">
                   — {n} {EXCLUSION_LABELS[reason as keyof typeof EXCLUSION_LABELS] ?? reason}
@@ -332,211 +397,214 @@ export function CampaignComposer({
             </ul>
             <div className="pt-2">
               <a href={`/mailing/campaigns/${campaign._id}`} className="text-accent hover:underline">
-                Voir la campagne →
+                Suivre la campagne →
               </a>
             </div>
           </div>
         </Alert>
       ) : null}
 
-      {/* 1. Composition */}
-      <Card className="p-5 space-y-4">
-        <h2 className="text-sm font-semibold">1. Composition</h2>
-        <Field label="Nom interne">
-          <Input value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="Sujet (nouveau fil — pas de Re:)">
-          <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
-        </Field>
-        <Field label="Corps — identique pour tous" hint={`${body.length} caractères · texte brut`}>
-          <Textarea rows={12} value={body} onChange={(e) => setBody(e.target.value)} />
-        </Field>
-        <Field label="Blocs à joindre — dans l'ordre">
-          <div className="flex flex-wrap gap-3">
-            {blocks.length === 0 ? (
-              <span className="text-xs text-fg-muted">Aucun bloc défini.</span>
-            ) : null}
-            {blocks.map((b) => (
-              <Checkbox
-                key={b._id}
-                checked={selectedBlockIds.includes(b._id)}
-                onChange={(e) =>
-                  setSelectedBlockIds((prev) =>
-                    e.target.checked ? [...prev, b._id] : prev.filter((x) => x !== b._id),
-                  )
-                }
-                label={
-                  <span>
-                    {b.name}{" "}
-                    <span className="text-xs font-mono text-fg-muted">({b.kind})</span>
-                  </span>
-                }
-              />
-            ))}
-          </div>
-        </Field>
-      </Card>
-
-      {/* 2. Cibles */}
-      <Card className="p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">2. Cibles</h2>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={includeProspects}
-                onChange={(e) => setIncludeProspects(e.target.checked)}
-                className="w-3.5 h-3.5 accent-accent"
-              />
-              PROSPECT (followup ≥ 3)
-            </label>
-            <label className="flex items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={includeClients}
-                onChange={(e) => setIncludeClients(e.target.checked)}
-                className="w-3.5 h-3.5 accent-accent"
-              />
-              CLIENT
-            </label>
-            <Button
-              size="sm"
-              onClick={loadCandidates}
-              disabled={loadingCandidates || (!includeProspects && !includeClients)}
-            >
-              {loadingCandidates ? "Chargement…" : "Charger"}
+      {step === "message" ? (
+        <Card className="p-5 space-y-4">
+          <h2 className="font-medium">Le message</h2>
+          <p className="text-xs text-fg-muted -mt-2">
+            Le même message pour toutes les écoles, envoyé dans un nouveau fil (pas en réponse à la séquence). La salutation de
+            chaque école et la signature sont ajoutées automatiquement.
+          </p>
+          <Field label="Nom de la campagne (interne)" hint="Visible seulement par toi, ex. « Rentrée 2027 – offre BTS ».">
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Objet">
+            <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
+          </Field>
+          <Field label="Message" hint={`${body.length} caractères · texte brut`}>
+            <Textarea rows={12} value={body} onChange={(e) => setBody(e.target.value)} />
+          </Field>
+          <Field label="Blocs ajoutés à la fin, dans l'ordre">
+            <div className="flex flex-wrap gap-3">
+              {blocks.length === 0 ? <span className="text-xs text-fg-muted">Aucun bloc défini (page Séquence).</span> : null}
+              {blocks.map((b) => (
+                <Checkbox
+                  key={b._id}
+                  checked={selectedBlockIds.includes(b._id)}
+                  onChange={(e) =>
+                    setSelectedBlockIds((prev) => (e.target.checked ? [...prev, b._id] : prev.filter((x) => x !== b._id)))
+                  }
+                  label={b.name}
+                />
+              ))}
+            </div>
+          </Field>
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <Button onClick={() => void save()} disabled={!dirty}>
+              Enregistrer le brouillon
+            </Button>
+            <Button variant="primary" onClick={() => setStep("destinataires")} disabled={!messageOk}>
+              Suivant : destinataires →
             </Button>
           </div>
-        </div>
+        </Card>
+      ) : null}
 
-        {candidates.length > 0 ? (
-          <div className="border border-border rounded-md">
-            <div className="flex items-center gap-3 px-3 py-2 text-xs text-fg-muted bg-surface-2/40 border-b border-border">
-              <input
-                type="checkbox"
-                checked={allEligibleChecked}
-                disabled={eligibleCandidateIds.length === 0}
-                onChange={toggleAllEligible}
-                className="w-4 h-4 accent-accent disabled:opacity-30"
+      {step === "destinataires" ? (
+        <Card className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-medium">Les destinataires</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <Checkbox
+                checked={includeProspects}
+                onChange={(e) => setIncludeProspects(e.target.checked)}
+                label="Prospects ayant reçu toute la séquence"
               />
-              <span>
-                Tout cocher les éligibles ({eligibleCandidateIds.length} sur {candidates.length})
-              </span>
-            </div>
-            <div className="max-h-96 overflow-auto divide-y divide-border">
-            {candidates.map((c) => {
-              const d = decisions.get(c.id);
-              // Cohérent avec `eligibleCandidateIds` : sans decision, on
-              // considère exclu (impossible de vérifier).
-              const excluded = d ? !d.eligible : true;
-              const checked = selectedTargets.includes(c.id);
-              return (
-                <div
-                  key={c.id}
-                  className={cnRow(excluded, checked)}
-                >
-                  <input
-                    type="checkbox"
-                    disabled={excluded}
-                    checked={checked && !excluded}
-                    onChange={() => !excluded && toggleTarget(c.id)}
-                    className="w-4 h-4 accent-accent disabled:opacity-30"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate">{c.name}</div>
-                    <div className="text-xs text-fg-muted font-mono truncate">
-                      {c.contactEmail?.primaryEmail ?? "— sans email —"} · {c.status ?? "?"} · followup {c.followupCount}
-                    </div>
-                  </div>
-                  {excluded && d?.reason ? (
-                    <Badge tone="failed">{EXCLUSION_LABELS[d.reason]}</Badge>
-                  ) : excluded && !d ? (
-                    <Badge tone="failed">Décision indisponible — recharge</Badge>
-                  ) : !c.contactEmail?.primaryEmail ? (
-                    <Badge tone="failed">Sans email — sera ignoré</Badge>
-                  ) : d?.autoHandledOff ? (
-                    <Badge tone="accent">{AUTO_HANDLED_OFF_LABEL}</Badge>
-                  ) : null}
-                </div>
-              );
-            })}
+              <Checkbox checked={includeClients} onChange={(e) => setIncludeClients(e.target.checked)} label="Clients" />
+              <Button size="sm" onClick={() => void loadCandidates()} disabled={loadingCandidates || (!includeProspects && !includeClients)}>
+                {loadingCandidates ? "Chargement…" : candidates.length > 0 ? "Recharger la liste" : "Charger la liste"}
+              </Button>
             </div>
           </div>
-        ) : (
-          <p className="text-xs text-fg-muted">
-            Charge une liste pour cocher les cibles. Les exclusions
-            (partenaires, contacts suspendus, adresses invalides, envois suspendus, déjà destinataires) sont
-            appliquées automatiquement et non contournables.
-          </p>
-        )}
 
-        <div className="text-sm text-fg-muted">
-          <span className="font-mono">{selectedTargets.length}</span> sélectionné(s) ·{" "}
-          <span className="font-mono text-published">{sendableCount}</span> envoyable(s)
-          {noEmailInSelection > 0 ? (
-            <>
-              {" "}·{" "}
-              <span className="font-mono text-failed">{noEmailInSelection}</span> sans email
-            </>
-          ) : null}
-          {excludedInSelection > 0 ? (
-            <>
-              {" "}·{" "}
-              <span className="font-mono text-failed">{excludedInSelection}</span> à écarter
-            </>
-          ) : null}
-        </div>
-      </Card>
-
-      {/* 3. Enregistrer / Prévisualiser / Mettre en file */}
-      <Card className="p-5 space-y-4">
-        <h2 className="text-sm font-semibold">3. Aperçu et programmation</h2>
-
-        <div className="flex items-center gap-2">
-          <Button onClick={save} disabled={!dirty}>
-            {dirty ? "Enregistrer" : "Enregistré"}
-          </Button>
-          <Button onClick={requestPreview} disabled={loadingPreview}>
-            {loadingPreview ? "Rendu…" : "Aperçu sur 3 destinataires"}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={doEnqueue}
-            disabled={enqueueing || sendableCount === 0}
-          >
-            {enqueueing ? "Programmation…" : `Programmer la campagne (${sendableCount})`}
-          </Button>
-          {savingMsg ? <span className="text-xs text-fg-muted">{savingMsg}</span> : null}
-        </div>
-
-        <div className="text-xs text-fg-muted font-mono">
-          {sendableCount > 0 ? (
-            <>
-              {sendableCount} contacts · ~{settingsHint.dailyCap} par créneau max ·
-              fin estimée {endEstimate ?? "—"}
-            </>
-          ) : (
-            "Sélectionne des cibles envoyables pour estimer la durée."
-          )}
-        </div>
-
-        {previews && previews.length > 0 ? (
-          <div className="space-y-3">
-            {previews.map((p, i) => (
-              <div key={i} className="border border-border rounded-md p-3 bg-surface-2/40">
-                <div className="text-xs font-mono text-fg-muted mb-2">
-                  → {p.companyName} · {p.email}
-                </div>
-                <div className="text-sm font-semibold mb-2">Sujet : {p.subject}</div>
-                <pre className="whitespace-pre-wrap text-sm font-sans leading-relaxed">
-                  {p.body}
-                </pre>
+          {candidates.length > 0 ? (
+            <div className="border border-border rounded-md">
+              <div className="flex items-center gap-3 px-3 py-2 text-xs text-fg-muted bg-surface-2/40 border-b border-border">
+                <Checkbox
+                  checked={allEligibleChecked}
+                  disabled={eligibleCandidateIds.length === 0}
+                  onChange={toggleAllEligible}
+                  label={`Tout cocher (${eligibleCandidateIds.length} possibles sur ${candidates.length})`}
+                />
               </div>
-            ))}
+              <div className="max-h-96 overflow-auto divide-y divide-border">
+                {candidates.map((c) => {
+                  const d = decisions.get(c.id);
+                  const excluded = d ? !d.eligible : true;
+                  const checked = selectedTargets.includes(c.id);
+                  return (
+                    <label key={c.id} className={cnRow(excluded, checked)}>
+                      <input
+                        type="checkbox"
+                        disabled={excluded}
+                        checked={checked && !excluded}
+                        onChange={() => !excluded && toggleTarget(c.id)}
+                        className="w-4 h-4 accent-accent disabled:opacity-30"
+                        aria-label={`Inclure ${c.name}`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium truncate">{c.name}</div>
+                        <div className="text-xs text-fg-muted font-mono truncate">
+                          {c.contactEmail?.primaryEmail ?? "— sans email —"} · {c.status === "CLIENT" ? "client" : `${c.followupCount} mails reçus`}
+                        </div>
+                      </div>
+                      {excluded && d?.reason ? (
+                        <Badge tone="failed">{EXCLUSION_LABELS[d.reason]}</Badge>
+                      ) : excluded && !d ? (
+                        <Badge tone="failed">Vérification impossible — recharger</Badge>
+                      ) : !c.contactEmail?.primaryEmail ? (
+                        <Badge tone="failed">Sans email — sera ignoré</Badge>
+                      ) : d?.autoHandledOff ? (
+                        <Badge tone="accent">{AUTO_HANDLED_OFF_LABEL}</Badge>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-fg-muted">
+              Charge la liste pour choisir les écoles. Sont exclus d&apos;office : les partenaires, les prospects encore dans la
+              séquence, les contacts suspendus, les adresses invalides, « Ne plus contacter » et les écoles ayant déjà reçu
+              cette campagne.
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+            <div className="text-sm text-fg-muted">
+              <span className="font-mono text-fg">{selectedTargets.length}</span> cochée(s) ·{" "}
+              <span className="font-mono text-published">{sendableCount}</span> recevront le mail
+              {noEmailInSelection + excludedInSelection > 0 ? (
+                <>
+                  {" "}
+                  · <span className="font-mono text-failed">{noEmailInSelection + excludedInSelection}</span> écartée(s)
+                </>
+              ) : null}
+            </div>
+            <div className="flex gap-2">
+              <Button variant="ghost" onClick={() => setStep("message")}>
+                ← Message
+              </Button>
+              <Button variant="primary" onClick={() => void goVerify()} disabled={sendableCount === 0}>
+                Suivant : vérifier →
+              </Button>
+            </div>
           </div>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
+
+      {step === "verifier" ? (
+        <Card className="p-5 space-y-4">
+          <h2 className="font-medium">Vérifier et programmer</h2>
+          <div className="space-y-2 text-sm">
+            <p>
+              « <b>{name}</b> » · <span className="font-mono">{sendableCount}</span> école{sendableCount > 1 ? "s" : ""}
+            </p>
+            <p>
+              <span aria-hidden>⏱ </span>
+              {estimate.start && estimate.end ? (
+                <>
+                  Estimation : du <b>{estimate.start.setLocale("fr").toFormat("ccc d LLL")}</b> au{" "}
+                  <b>{estimate.end.setLocale("fr").toFormat("ccc d LLL")}</b> ({estimate.sendDays} jour
+                  {estimate.sendDays > 1 ? "s" : ""} d&apos;envoi), à {settingsHint.dailyCap} mails par jour maximum, après{" "}
+                  {settingsHint.pendingAhead} mail{settingsHint.pendingAhead > 1 ? "s" : ""} déjà programmé
+                  {settingsHint.pendingAhead > 1 ? "s" : ""}.
+                </>
+              ) : (
+                <>Estimation impossible : aucune heure d&apos;envoi configurée (page Séquence).</>
+              )}
+            </p>
+            <p className="text-xs text-fg-muted">
+              C&apos;est un minimum : les relances et premiers mails de la séquence, programmés chaque matin, passent avant les
+              campagnes.
+            </p>
+            {excludedByReason.size > 0 || noEmailInSelection > 0 ? (
+              <p className="text-failed">
+                <span aria-hidden>⚠ </span>
+                {noEmailInSelection + excludedInSelection} école(s) cochée(s) ne recevront pas le mail :{" "}
+                {[...excludedByReason.entries()].map(([label, n]) => `${n} ${label.toLowerCase()}`).concat(noEmailInSelection > 0 ? [`${noEmailInSelection} sans email`] : []).join(", ")}.
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => void requestPreview()} disabled={loadingPreview || dirty}>
+              {loadingPreview ? "Rendu…" : "Aperçu sur 3 écoles"}
+            </Button>
+            <a href={`/mailing/test?campagne=${campaign._id}`}>
+              <Button disabled={dirty}>M&apos;envoyer un test</Button>
+            </a>
+            <div className="ml-auto flex gap-2">
+              <Button variant="ghost" onClick={() => setStep("destinataires")}>
+                ← Destinataires
+              </Button>
+              <Button variant="primary" onClick={() => void doEnqueue()} disabled={enqueueing || sendableCount === 0 || dirty}>
+                {enqueueing ? "Programmation…" : `Programmer la campagne (${sendableCount})`}
+              </Button>
+            </div>
+          </div>
+
+          {previews && previews.length > 0 ? (
+            <div className="space-y-3">
+              {previews.map((p, i) => (
+                <div key={i} className="border border-border rounded-md p-3 bg-surface-2/40">
+                  <div className="text-xs font-mono text-fg-muted mb-2">
+                    → {p.companyName} · {p.email}
+                  </div>
+                  <div className="text-sm font-semibold mb-2">Objet : {p.subject}</div>
+                  <pre className="whitespace-pre-wrap text-sm font-sans leading-relaxed">{p.body}</pre>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
     </div>
   );
 }
@@ -548,22 +616,8 @@ function sameSet(a: string[], b: string[]): boolean {
 }
 
 function cnRow(excluded: boolean, checked: boolean): string {
-  const base = "flex items-center gap-3 px-3 py-2 text-sm";
-  if (excluded) return `${base} opacity-50 bg-failed/5`;
+  const base = "flex items-center gap-3 px-3 py-2 text-sm cursor-pointer";
+  if (excluded) return `${base} opacity-50 bg-failed/5 cursor-not-allowed`;
   if (checked) return `${base} bg-accent/5`;
   return base;
-}
-
-/**
- * Estimation grossière : `dailyCap` par jour d'envoi, campagnes derrière. On
- * ne modélise pas la contention avec la séquence auto — l'estimation est un
- * plancher, pas une garantie. Voir point ouvert 4 du plan.
- */
-function estimateEnd(count: number, hint: CampaignSettingsHint): string | null {
-  if (count <= 0) return null;
-  const perWeek = Math.max(1, hint.dailyCap * Math.max(1, hint.sendDaysPerWeek));
-  const weeks = Math.ceil(count / perWeek);
-  const end = new Date();
-  end.setDate(end.getDate() + weeks * 7);
-  return formatParis(end, "dd/LL/yyyy");
 }
