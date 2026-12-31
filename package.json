@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "hash-password": "tsx scripts/hash-password.ts",
+    "check:connections": "tsx --env-file=.env scripts/check-connections.ts",
     "migrate:queue-active": "tsx --env-file=.env scripts/migrate-queue-active.ts"
   },
   "dependencies": {

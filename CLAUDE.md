@@ -78,6 +78,7 @@ npm run typecheck     # tsc --noEmit
 npm run lint          # next lint (inclut la garde shared → mailing)
 npm test              # vitest run
 npm run hash-password -- <pwd>   # génère la ligne AUTH_PASSWORD_HASH=... pour .env
+npm run check:connections        # teste SMTP / IMAP / Twenty (config enregistrée), mémorise le résultat
 ```
 
 **Avant tout commit** : `npm run typecheck && npm run lint && npm test`.
