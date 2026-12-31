@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/modules/shared/ui/primitives";
 import { useFeedback } from "@/modules/shared/ui/feedback";
 
-export type ContactAction = "resume" | "promote" | "pause" | "reactivate";
+export type ContactAction = "resume" | "promote" | "pause" | "reactivate" | "suppress";
 
 interface ActionSpec {
   label: string;
@@ -38,6 +38,18 @@ const SPECS: Record<ContactAction, ActionSpec> = {
       title: "Suspendre ce contact ?",
       message: "Les mails programmés pour ce contact sont annulés et il ne recevra plus la séquence jusqu'à la reprise.",
       label: "Suspendre",
+      danger: true,
+    },
+  },
+  suppress: {
+    label: "Ne plus contacter",
+    variant: "danger",
+    success: "Ajouté à « Ne plus contacter » : plus aucun mail ne partira vers cette adresse.",
+    confirm: {
+      title: "Ne plus jamais contacter cette école ?",
+      message:
+        "Son adresse est ajoutée à la liste « Ne plus contacter » : les mails programmés sont annulés et plus rien ne partira (séquence et campagnes). Réversible depuis Configuration → Ne plus contacter.",
+      label: "Ne plus contacter",
       danger: true,
     },
   },

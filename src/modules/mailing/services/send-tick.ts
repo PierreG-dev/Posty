@@ -27,6 +27,7 @@ import { applyTwentyAfterSend } from "./twenty-patch-after-send";
 import { createImapflowClient, type ImapClient } from "./imap";
 import { buildMime } from "./mime-build";
 import { composeMessage } from "@/modules/mailing/domain/signature";
+import { findSuppressionFor } from "@/modules/mailing/repositories/suppressions-repo";
 
 // CDC-02 §6.2 — LA boucle d'envoi. Traitée comme le point le plus dangereux
 // du projet (§ prompt étape 8) :
@@ -232,6 +233,13 @@ export async function processEntry(
   }
   if (meta?.bounce?.kind === "hard") {
     await markCancelled(entry._id, "bounce_before_send");
+    return "cancelled";
+  }
+  // « Ne plus contacter » ajouté APRÈS la programmation : le mail ne part pas.
+  const suppression = entry.test ? null : await findSuppressionFor(entry.snapshot.email);
+  if (suppression) {
+    await markCancelled(entry._id, "suppressed_before_send");
+    logger.info("mailing.send.cancelled_suppressed", { entryId: entry._id, value: suppression.value });
     return "cancelled";
   }
 

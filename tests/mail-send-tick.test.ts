@@ -42,6 +42,18 @@ let twentyCompanies: Map<string, any> = new Map();
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
+// « Ne plus contacter » : liste contrôlée par les tests (jamais de Mongo).
+let suppressedValues: string[] = [];
+vi.mock("@/modules/mailing/repositories/suppressions-repo", () => ({
+  findSuppressionFor: vi.fn(async (email: string) => {
+    const e = email.toLowerCase();
+    const d = `@${e.split("@")[1] ?? ""}`;
+    const v = suppressedValues.find((x) => x === e || x === d);
+    return v ? { _id: "s1", kind: v.startsWith("@") ? "domain" : "email", value: v, reason: "", companyId: null, createdAt: new Date() } : null;
+  }),
+  listSuppressions: vi.fn(async () => suppressedValues.map((value, i) => ({ _id: `s${i}`, value }))),
+}));
+
 vi.mock("@/modules/mailing/repositories/mail-settings-repo", () => ({
   getMailSettings: vi.fn(async () => settingsState),
 }));
@@ -565,5 +577,24 @@ describe("send-tick — signature HTML", () => {
     const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
     await runSendLoop({ smtp, twenty: null, now: new Date() });
     expect(smtp.send.mock.calls[0]![0].html).toBeNull();
+  });
+});
+
+describe("send-tick — « Ne plus contacter » ajouté après la programmation", () => {
+  it("l'entrée est annulée juste avant l'envoi, rien ne part", async () => {
+    settingsState = baseSettings({ dailyCap: 10 });
+    queue = [
+      makeEntry({ _id: "x1", sequenceStep: 0, priority: 2, snapshot: { name: "Acme", email: "a@acme.io", greeting: "Bonjour," } }),
+      makeEntry({ _id: "x2", sequenceStep: 0, priority: 2, snapshot: { name: "Beta", email: "b@beta.io", greeting: "Bonjour," } }),
+    ];
+    suppressedValues = ["@acme.io"];
+    const smtp = { send: vi.fn(async () => ({ messageId: `<${Math.random()}>` })) };
+    const { runSendLoop } = await import("@/modules/mailing/services/send-tick");
+    const r = await runSendLoop({ smtp, twenty: null, now: new Date() });
+    suppressedValues = [];
+    expect(r).toMatchObject({ sent: 1, cancelled: 1 });
+    expect(queue.find((e) => e._id === "x1")).toMatchObject({ status: "cancelled", cancelReason: "suppressed_before_send" });
+    expect(smtp.send).toHaveBeenCalledTimes(1);
+    expect((smtp.send.mock.calls[0] as unknown as [{ to: string }])[0].to).toBe("b@beta.io");
   });
 });

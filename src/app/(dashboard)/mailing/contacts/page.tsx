@@ -6,6 +6,8 @@ import { twentyCompanyUrl } from "@/modules/mailing/services/contact-actions";
 import { ContactsList, type ContactRow } from "@/modules/mailing/ui/contacts-list";
 import { parseContactFilters } from "@/modules/mailing/domain/contact-filters";
 import { mailKindLabel } from "@/modules/mailing/domain/labels";
+import { listSuppressions } from "@/modules/mailing/repositories/suppressions-repo";
+import { suppressionMatcher } from "@/modules/mailing/domain/suppression";
 
 export const metadata = { title: "Contacts" };
 
@@ -41,10 +43,12 @@ export default async function ContactsPage({
     );
   }
 
-  const [metas, pending] = await Promise.all([
+  const [metas, pending, suppressions] = await Promise.all([
     listMetaByIds(items.map((c) => c.id)),
     listQueue({ status: ["pending", "sending"], test: false, limit: 500 }),
+    listSuppressions(),
   ]);
+  const isSuppressed = suppressionMatcher(suppressions);
   const queuedBy = new Map<string, string>();
   for (const e of pending) {
     if (!queuedBy.has(e.companyId)) queuedBy.set(e.companyId, mailKindLabel(e.kind, e.sequenceStep));
@@ -55,6 +59,7 @@ export default async function ContactsPage({
     meta: metas.get(c.id) ?? null,
     queued: queuedBy.get(c.id) ?? null,
     twentyUrl: twentyCompanyUrl(c.id),
+    suppressed: isSuppressed(c.contactEmail?.primaryEmail),
   }));
   return <ContactsList initial={rows} truncated={truncated} initialFilters={filters} />;
 }

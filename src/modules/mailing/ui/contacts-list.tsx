@@ -19,6 +19,8 @@ export type ContactRow = TwentyCompany & {
   /** Mail programmé (pending/sending) : « Relance 1 », « Campagne »… */
   queued: string | null;
   twentyUrl: string | null;
+  /** Adresse (ou domaine) dans « Ne plus contacter ». */
+  suppressed: boolean;
 };
 
 const PAGE = 100;
@@ -195,9 +197,11 @@ export function ContactsList({
 }
 
 function actionsFor(row: ContactRow): ContactAction[] {
+  if (row.suppressed) return [];
   if (row.meta?.bounce?.kind === "hard") return ["reactivate"];
   const out: ContactAction[] = [row.meta?.paused ? "resume" : "pause"];
   if (row.status === "PROSPECT") out.push("promote");
+  if (row.contactEmail?.primaryEmail) out.push("suppress");
   return out;
 }
 
@@ -383,7 +387,16 @@ function ContactPanel({
           )}
         </section>
 
-        <section className="border-t border-border pt-4">
+        <section className="border-t border-border pt-4 space-y-2">
+          {row.suppressed ? (
+            <p className="text-xs text-fg-muted">
+              Cette adresse est dans{" "}
+              <a href="/mailing/exclusions" className="text-accent hover:underline">
+                « Ne plus contacter »
+              </a>{" "}
+              : aucun mail ne peut lui être envoyé.
+            </p>
+          ) : null}
           <ContactActionButtons companyId={row.id} actions={actionsFor(row)} />
         </section>
       </div>

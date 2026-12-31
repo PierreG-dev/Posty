@@ -169,3 +169,17 @@ describe("computeCampaignAudience — règles §6.4", () => {
     expect(d.autoHandledOff).toBe(true);
   });
 });
+
+describe("computeCampaignAudience — « Ne plus contacter »", () => {
+  it("adresse exclue → non éligible, motif suppressed", async () => {
+    const { suppressionMatcher } = await import("@/modules/mailing/domain/suppression");
+    const d = first(
+      computeCampaignAudience({
+        contacts: [{ company: company({ contactEmail: { primaryEmail: "x@ecole.fr" } }), meta: null }],
+        alreadyRecipientIds: new Set(),
+        isSuppressed: suppressionMatcher([{ value: "@ecole.fr" }]),
+      }),
+    );
+    expect(d).toMatchObject({ eligible: false, reason: "suppressed" });
+  });
+});

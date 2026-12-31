@@ -20,6 +20,8 @@ import { computeCampaignAudience } from "./campaigns-audience";
 import type { ExclusionReason } from "@/modules/mailing/domain/campaigns";
 import { renderCampaignBody } from "./campaigns-render";
 import type { AnthropicClient } from "@/modules/shared/anthropic/client";
+import { listSuppressions } from "@/modules/mailing/repositories/suppressions-repo";
+import { suppressionMatcher } from "@/modules/mailing/domain/suppression";
 
 // CDC-02 §6.4 — met en file les N entrées d'une campagne.
 //
@@ -110,15 +112,17 @@ export async function enqueueCampaign(
     });
   }
 
-  const [metas, alreadyIds, blocks] = await Promise.all([
+  const [metas, alreadyIds, blocks, suppressions] = await Promise.all([
     listMetaByIds(companies.map((c) => c.id)),
     findCampaignRecipientIds(campaignId),
     listBlocksByIds(campaign.blockIds),
+    listSuppressions(),
   ]);
 
   const audience = computeCampaignAudience({
     contacts: companies.map((c) => ({ company: c, meta: metas.get(c.id) ?? null })),
     alreadyRecipientIds: alreadyIds,
+    isSuppressed: suppressionMatcher(suppressions),
   });
 
   let enqueued = 0;
@@ -266,14 +270,16 @@ export async function buildCampaignPreviews(
       // ignore, l'aperçu est best-effort
     }
   }
-  const [metas, alreadyIds, blocks] = await Promise.all([
+  const [metas, alreadyIds, blocks, suppressions] = await Promise.all([
     listMetaByIds(companies.map((c) => c.id)),
     findCampaignRecipientIds(campaign._id),
     listBlocksByIds(campaign.blockIds),
+    listSuppressions(),
   ]);
   const audience = computeCampaignAudience({
     contacts: companies.map((c) => ({ company: c, meta: metas.get(c.id) ?? null })),
     alreadyRecipientIds: alreadyIds,
+    isSuppressed: suppressionMatcher(suppressions),
   });
   const eligible = audience.filter((a) => a.eligible && a.email);
   if (eligible.length === 0) return [];

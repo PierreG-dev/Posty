@@ -30,6 +30,18 @@ function keyOf(input: Inserted): string {
   return `camp:${input.companyId}:${input.campaignId}`;
 }
 
+// « Ne plus contacter » : liste contrôlée par les tests (jamais de Mongo).
+let suppressedValues: string[] = [];
+vi.mock("@/modules/mailing/repositories/suppressions-repo", () => ({
+  findSuppressionFor: vi.fn(async (email: string) => {
+    const e = email.toLowerCase();
+    const d = `@${e.split("@")[1] ?? ""}`;
+    const v = suppressedValues.find((x) => x === e || x === d);
+    return v ? { _id: "s1", kind: v.startsWith("@") ? "domain" : "email", value: v, reason: "", companyId: null, createdAt: new Date() } : null;
+  }),
+  listSuppressions: vi.fn(async () => suppressedValues.map((value, i) => ({ _id: `s${i}`, value }))),
+}));
+
 vi.mock("@/modules/mailing/repositories/mail-queue-repo", () => ({
   enqueue: vi.fn(async (input: Inserted) => {
     const k = keyOf(input);
@@ -175,5 +187,17 @@ describe("enqueueSequence — pas d'email", () => {
     const r = await enqueueSequence(company({ contactEmail: null }), 0);
     expect(r).toMatchObject({ ok: false, reason: "no_email" });
     expect(inserted).toHaveLength(0);
+  });
+});
+
+describe("enqueueSequence — « Ne plus contacter »", () => {
+  it("adresse ou domaine exclus → rien n'est programmé", async () => {
+    const { enqueueSequence } = await import("@/modules/mailing/services/enqueue");
+    suppressedValues = ["a@acme.io"];
+    expect(await enqueueSequence(company(), 0)).toMatchObject({ ok: false, reason: "suppressed" });
+    suppressedValues = ["@acme.io"];
+    expect(await enqueueSequence(company({ contactEmail: { primaryEmail: "Autre@ACME.io" } }), 0)).toMatchObject({ ok: false, reason: "suppressed" });
+    expect(inserted).toHaveLength(0);
+    suppressedValues = [];
   });
 });

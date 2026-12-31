@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  Ban,
   BookMarked,
   FileText,
   FlaskConical,
@@ -47,6 +48,7 @@ export function mailingNavItems(counts: NavCounts): SidebarItem[] {
     { group: "Envois", href: "/mailing/campaigns", label: "Campagnes", icon: <Megaphone {...ICON} /> },
     { group: "Configuration", href: "/mailing/sequence", label: "Séquence", icon: <FileText {...ICON} /> },
     { group: "Configuration", href: "/mailing/test", label: "Tester un mail", icon: <FlaskConical {...ICON} /> },
+    { group: "Configuration", href: "/mailing/exclusions", label: "Ne plus contacter", icon: <Ban {...ICON} /> },
     { group: "Configuration", href: "/mailing/settings", label: "Réglages", icon: <Settings {...ICON} /> },
     { group: "Configuration", href: "/mailing/guide", label: "Guide", icon: <BookMarked {...ICON} /> },
   ];

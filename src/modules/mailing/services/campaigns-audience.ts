@@ -45,6 +45,8 @@ export interface AudienceDecision {
 export interface ComputeAudienceOpts {
   contacts: readonly AudienceInput[];
   alreadyRecipientIds: ReadonlySet<string>;
+  /** Liste « Ne plus contacter » : vrai si l'adresse (ou son domaine) y figure. */
+  isSuppressed?: (email: string | null | undefined) => boolean;
 }
 
 /**
@@ -64,7 +66,7 @@ export function computeCampaignAudience(opts: ComputeAudienceOpts): AudienceDeci
       greetingPreview: meta?.greeting ?? null,
     };
 
-    const reason = decide(company, meta, opts.alreadyRecipientIds);
+    const reason = decide(company, meta, opts.alreadyRecipientIds, opts.isSuppressed);
     return {
       ...base,
       eligible: reason === null,
@@ -78,6 +80,7 @@ function decide(
   company: TwentyCompany,
   meta: CompanyMeta | null,
   alreadyRecipientIds: ReadonlySet<string>,
+  isSuppressed?: (email: string | null | undefined) => boolean,
 ): ExclusionReason | null {
   // Ordre choisi : d'abord les exclusions STRUCTURELLES (statut, followup),
   // ensuite les exclusions D'ÉTAT (paused, bounce, kill-switch), enfin la
@@ -92,21 +95,23 @@ function decide(
   }
   if (meta?.paused) return "paused";
   if (meta?.bounce?.kind === "hard") return "hard_bounce";
+  if (isSuppressed?.(company.contactEmail?.primaryEmail)) return "suppressed";
   if (alreadyRecipientIds.has(company.id)) return "already_received";
   return null;
 }
 
 export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
-  partenaire: "PARTENAIRE — jamais ciblé",
-  not_prospect_client: "Ni PROSPECT ni CLIENT",
-  prospect_low_followup: "PROSPECT avec < 3 relances",
-  paused: "En pause (a répondu ou pausé à la main)",
-  hard_bounce: "Hard bounce",
+  partenaire: "Partenaire — jamais ciblé",
+  not_prospect_client: "Ni prospect ni client",
+  prospect_low_followup: "Prospect encore dans la séquence (moins de 3 mails)",
+  paused: "Suspendu (a répondu ou suspendu à la main)",
+  hard_bounce: "Adresse invalide",
+  suppressed: "Ne plus contacter",
   already_received: "Déjà destinataire de cette campagne",
   not_found: "Introuvable côté Twenty",
 };
 
-export const AUTO_HANDLED_OFF_LABEL = "Auto-handled OFF";
+export const AUTO_HANDLED_OFF_LABEL = "Suivi manuel";
 
 /**
  * Decision synthétique pour un id dont `getCompany` a renvoyé null ou throw.

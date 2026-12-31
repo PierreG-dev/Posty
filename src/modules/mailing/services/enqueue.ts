@@ -14,6 +14,7 @@ import type { MailBlock } from "@/modules/mailing/domain/mail-blocks";
 import type { MailQueueThreading } from "@/modules/mailing/domain/mail-queue";
 import type { TwentyCompany } from "@/modules/mailing/twenty/types";
 import type { AnthropicClient } from "@/modules/shared/anthropic/client";
+import { findSuppressionFor } from "@/modules/mailing/repositories/suppressions-repo";
 
 // CDC-02 §5.1 — enqueue() rend le mail à l'enfilement. Ce qui est en base est
 // ce qui partira. La salutation est prise du meta (cache), le snapshot fige
@@ -62,7 +63,7 @@ export interface EnqueueSequenceOpts {
 export type EnqueueSequenceResult =
   | { ok: true; duplicate: false; entryId: string }
   | { ok: true; duplicate: true }
-  | { ok: false; reason: "no_email" | "no_template" | "render_error"; message: string };
+  | { ok: false; reason: "no_email" | "suppressed" | "no_template" | "render_error"; message: string };
 
 /**
  * Enfile un mail de séquence pour un contact. Duplicate = abandon silencieux
@@ -81,6 +82,12 @@ export async function enqueueSequence(
   const email = company.contactEmail?.primaryEmail ?? null;
   if (!email) {
     return { ok: false, reason: "no_email", message: `contact ${company.id} sans email` };
+  }
+  // Liste « Ne plus contacter » : vérifiée ici (programmation) ET à l'envoi.
+  const suppression = await findSuppressionFor(email);
+  if (suppression) {
+    logger.info("mailing.enqueue.suppressed", { companyId: company.id, step, value: suppression.value });
+    return { ok: false, reason: "suppressed", message: `${email} est dans « Ne plus contacter » (${suppression.value})` };
   }
 
   const template = await getTemplateByStep(step);

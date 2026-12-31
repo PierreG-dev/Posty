@@ -2,6 +2,8 @@ import { logger } from "@/modules/shared/logger";
 import { env } from "@/modules/shared/env";
 import { listMeta, markPromoted, setBounce, setPaused } from "@/modules/mailing/repositories/company-meta-repo";
 import { cancelPendingForCompany } from "@/modules/mailing/repositories/mail-queue-repo";
+import { addSuppression, listSuppressions } from "@/modules/mailing/repositories/suppressions-repo";
+import { normalizeSuppression, suppressionMatcher } from "@/modules/mailing/domain/suppression";
 import { twentyFromEnv } from "@/modules/mailing/twenty";
 import type { TwentyClient, TwentyCompany } from "@/modules/mailing/twenty/types";
 import type { CompanyMeta } from "@/modules/mailing/domain/company-meta";
@@ -79,6 +81,34 @@ export async function reactivateBounced(companyId: string, deps: { twenty?: Twen
   return { ok: true };
 }
 
+/**
+ * « Ne plus contacter » : ajoute l'adresse du contact à la liste d'exclusion,
+ * annule ce qui est programmé, et sort une éventuelle réponse de la boîte
+ * (elle est traitée). La liste bloque ensuite toute programmation ET tout
+ * envoi vers cette adresse, séquence comme campagnes.
+ */
+export async function suppressContact(
+  companyId: string,
+  reason: string,
+  deps: { twenty?: TwentyClient | null } = {},
+): Promise<ActionResult & { cancelled?: number; value?: string }> {
+  const twenty = twentyOr503(deps);
+  if (!isClient(twenty)) return twenty;
+  let email: string | null = null;
+  try {
+    email = (await twenty.getCompany(companyId))?.contactEmail?.primaryEmail ?? null;
+  } catch (err) {
+    return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) };
+  }
+  const norm = email ? normalizeSuppression(email) : null;
+  if (!norm || norm.kind !== "email") return { ok: false, status: 422, error: "Ce contact n'a pas d'adresse email valide dans Twenty." };
+  await addSuppression({ ...norm, reason: reason || "Demande du contact", companyId });
+  const cancelled = await cancelPendingForCompany(companyId, "suppressed");
+  await setPaused(companyId, false, null);
+  logger.info("mailing.contact.suppressed", { companyId, cancelled });
+  return { ok: true, cancelled, value: norm.value };
+}
+
 // ─── Données de la boîte ────────────────────────────────────────────────────
 
 export interface InboxRow {
@@ -97,11 +127,13 @@ export interface InboxData {
 
 /** Enrichit les métas avec nom/email Twenty (best-effort, en parallèle). */
 export async function loadInbox(deps: { twenty?: TwentyClient | null } = {}): Promise<InboxData> {
-  const [replies, manual, bounces] = await Promise.all([
+  const [replies, manual, bounces, suppressions] = await Promise.all([
     listMeta({ paused: true, pausedReason: "reply" }),
     listMeta({ paused: true, pausedReason: "manual" }),
     listMeta({ bounceKind: "hard" }),
+    listSuppressions(),
   ]);
+  const isSuppressed = suppressionMatcher(suppressions);
   const twenty = deps.twenty === undefined ? twentyFromEnv() : deps.twenty;
   const ids = [...new Set([...replies, ...manual, ...bounces].map((m) => m.companyId))];
   const companies = new Map<string, TwentyCompany>();
@@ -122,10 +154,12 @@ export async function loadInbox(deps: { twenty?: TwentyClient | null } = {}): Pr
       twentyUrl: twentyCompanyUrl(meta.companyId),
     };
   };
+  // Un contact « Ne plus contacter » n'est plus une action à traiter.
+  const keep = (r: InboxRow) => !isSuppressed(r.email);
   return {
-    replies: replies.map(row),
-    manualPauses: manual.map(row),
-    hardBounces: bounces.slice(0, 50).map(row),
+    replies: replies.map(row).filter(keep),
+    manualPauses: manual.map(row).filter(keep),
+    hardBounces: bounces.slice(0, 50).map(row).filter(keep),
     twentyError,
   };
 }

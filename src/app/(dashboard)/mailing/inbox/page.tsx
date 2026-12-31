@@ -25,11 +25,11 @@ export default async function MailingInboxPage() {
       <Section
         title="Réponses à lire"
         count={replies.length}
-        hint="La séquence de ces écoles est suspendue depuis leur réponse. Choisis : passer en client, ou reprendre les relances."
+        hint="La séquence de ces écoles est suspendue depuis leur réponse. Choisis : passer en client, reprendre les relances, ou ne plus les contacter (si elles le demandent)."
         empty="Aucune réponse en attente. Tout est calme."
       >
         {replies.map((r) => (
-          <ContactCard key={r.meta.companyId} row={r} actions={["promote", "resume"]}>
+          <ContactCard key={r.meta.companyId} row={r} actions={["promote", "resume", "suppress"]}>
             {r.meta.lastReply ? (
               <div className="mt-3 rounded-md border border-border bg-bg p-3 space-y-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">

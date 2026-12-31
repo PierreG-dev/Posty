@@ -8,6 +8,22 @@ process.env.TWENTY_API_URL = "https://crm.example.fr/rest";
 const calls: string[] = [];
 let metas: any[] = [];
 
+// « Ne plus contacter » : liste contrôlée par les tests (jamais de Mongo).
+let suppressedValues: string[] = [];
+vi.mock("@/modules/mailing/repositories/suppressions-repo", () => ({
+  addSuppression: vi.fn(async (s: { value: string }) => {
+    calls.push(`suppress:${s.value}`);
+    return s;
+  }),
+  findSuppressionFor: vi.fn(async (email: string) => {
+    const e = email.toLowerCase();
+    const d = `@${e.split("@")[1] ?? ""}`;
+    const v = suppressedValues.find((x) => x === e || x === d);
+    return v ? { _id: "s1", kind: v.startsWith("@") ? "domain" : "email", value: v, reason: "", companyId: null, createdAt: new Date() } : null;
+  }),
+  listSuppressions: vi.fn(async () => suppressedValues.map((value, i) => ({ _id: `s${i}`, value }))),
+}));
+
 vi.mock("@/modules/mailing/repositories/company-meta-repo", () => ({
   setPaused: vi.fn(async (id: string, paused: boolean, reason: string | null) => {
     calls.push(`setPaused:${id}:${paused}:${reason}`);
@@ -101,5 +117,29 @@ describe("contact-actions", () => {
     const ko = await loadInbox({ twenty: twenty(true) });
     expect(ko.replies[0]).toMatchObject({ name: "r1", email: null });
     expect(ko.twentyError).not.toBeNull();
+  });
+  it("suppressContact : ajoute l'adresse normalisée, annule la file, sort de la boîte", async () => {
+    const { suppressContact } = await import("@/modules/mailing/services/contact-actions");
+    const t = twenty();
+    t.getCompany = vi.fn(async (id: string) => ({ id, name: "X", contactEmail: { primaryEmail: "Contact@Ecole.FR" } }));
+    expect(await suppressContact("c1", "", { twenty: t })).toMatchObject({ ok: true, cancelled: 2, value: "contact@ecole.fr" });
+    expect(calls).toEqual(["suppress:contact@ecole.fr", "cancel:c1:suppressed", "setPaused:c1:false:null"]);
+  });
+
+  it("suppressContact : sans email → 422, rien n'est écrit", async () => {
+    const { suppressContact } = await import("@/modules/mailing/services/contact-actions");
+    const t = twenty();
+    t.getCompany = vi.fn(async (id: string) => ({ id, name: "X", contactEmail: null }));
+    expect(await suppressContact("c1", "", { twenty: t })).toMatchObject({ ok: false, status: 422 });
+    expect(calls).toEqual([]);
+  });
+
+  it("loadInbox : un contact « Ne plus contacter » n'apparaît plus", async () => {
+    const { loadInbox } = await import("@/modules/mailing/services/contact-actions");
+    metas = [{ companyId: "c1", paused: true, pausedReason: "reply" }, { companyId: "c2", paused: true, pausedReason: "reply" }];
+    suppressedValues = ["c1@x.fr"];
+    const r = await loadInbox({ twenty: twenty() });
+    suppressedValues = [];
+    expect(r.replies.map((x) => x.meta.companyId)).toEqual(["c2"]);
   });
 });

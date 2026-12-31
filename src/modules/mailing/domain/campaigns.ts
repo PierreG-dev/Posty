@@ -105,6 +105,7 @@ export const EXCLUSION_REASONS = [
   "prospect_low_followup", // PROSPECT avec followupCount < 3
   "paused", // company_meta.paused
   "hard_bounce", // company_meta.bounce.kind = 'hard'
+  "suppressed", // adresse ou domaine dans « Ne plus contacter »
   "already_received", // déjà présent en file ou en log pour cette campagne
   "not_found", // getCompany a échoué (null 404 ou throw) — l'id n'est plus
   //             adressable dans Twenty. Verrouille la case dans l'UI au lieu

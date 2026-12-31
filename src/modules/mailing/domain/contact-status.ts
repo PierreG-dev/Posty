@@ -20,12 +20,15 @@ export type ContactStatusInput = Pick<TwentyCompany, "status" | "isAutoHandled" 
   meta: Pick<CompanyMeta, "paused" | "pausedReason" | "pausedAt" | "bounce" | "lastReply"> | null;
   /** Mail programmé (pending/sending) : « Relance 1 », « Campagne »… */
   queued: string | null;
+  /** Adresse ou domaine dans « Ne plus contacter ». */
+  suppressed?: boolean;
 };
 
 const day = (d: Date | string) => formatParis(typeof d === "string" ? new Date(d) : d, "dd/LL");
 
 export function contactStatus(c: ContactStatusInput): ContactStatus {
   const m = c.meta;
+  if (c.suppressed) return { text: "Ne plus contacter", tone: "failed", icon: "✕" };
   if (m?.bounce?.kind === "hard") return { text: BOUNCE_LABEL.hard, tone: "failed", icon: "✕" };
   if (m?.paused && m.pausedReason === "reply") {
     const at = m.lastReply?.at ?? m.pausedAt;

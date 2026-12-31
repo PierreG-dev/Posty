@@ -43,6 +43,18 @@ let currentCampaign: {
 
 let alreadyIds = new Set<string>();
 
+// « Ne plus contacter » : liste contrôlée par les tests (jamais de Mongo).
+let suppressedValues: string[] = [];
+vi.mock("@/modules/mailing/repositories/suppressions-repo", () => ({
+  findSuppressionFor: vi.fn(async (email: string) => {
+    const e = email.toLowerCase();
+    const d = `@${e.split("@")[1] ?? ""}`;
+    const v = suppressedValues.find((x) => x === e || x === d);
+    return v ? { _id: "s1", kind: v.startsWith("@") ? "domain" : "email", value: v, reason: "", companyId: null, createdAt: new Date() } : null;
+  }),
+  listSuppressions: vi.fn(async () => suppressedValues.map((value, i) => ({ _id: `s${i}`, value }))),
+}));
+
 vi.mock("@/modules/mailing/repositories/mail-queue-repo", () => ({
   enqueue: vi.fn(async (input: Inserted) => {
     const key =

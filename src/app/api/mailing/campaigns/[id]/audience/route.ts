@@ -5,6 +5,8 @@ import { listMetaByIds } from "@/modules/mailing/repositories/company-meta-repo"
 import { findCampaignRecipientIds, getCampaign } from "@/modules/mailing/repositories/campaigns-repo";
 import { computeCampaignAudience, notFoundDecision } from "@/modules/mailing/services/campaigns-audience";
 import type { TwentyCompany } from "@/modules/mailing/twenty/types";
+import { listSuppressions } from "@/modules/mailing/repositories/suppressions-repo";
+import { suppressionMatcher } from "@/modules/mailing/domain/suppression";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,13 +51,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       notFound.add(cid);
     }
   }
-  const [metas, alreadyIds] = await Promise.all([
+  const [metas, alreadyIds, suppressions] = await Promise.all([
     listMetaByIds(companies.map((c) => c.id)),
     findCampaignRecipientIds(id),
+    listSuppressions(),
   ]);
   const computed = computeCampaignAudience({
     contacts: companies.map((c) => ({ company: c, meta: metas.get(c.id) ?? null })),
     alreadyRecipientIds: alreadyIds,
+    isSuppressed: suppressionMatcher(suppressions),
   });
   const decisions = [
     ...computed,

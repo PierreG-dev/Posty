@@ -41,6 +41,11 @@ const PAGES: Array<{ href: string; name: string; what: string; params?: string }
     what: "Envoie un vrai mail (rendu complet + signature) à une adresse choisie. N'affecte ni Twenty, ni le maximum du jour, ni les écoles.",
     params: "?mail=premier|relance1|relance2 ou ?campagne=<id> · ?contact=<companyId>",
   },
+  {
+    href: "/mailing/exclusions",
+    name: "Ne plus contacter",
+    what: "Adresses et domaines (@ecole.fr) qui ne reçoivent plus aucun mail. Vérifié à la programmation et juste avant chaque envoi.",
+  },
   { href: "/mailing/settings", name: "Réglages", what: "Mode d'envoi, SMTP, IMAP, Twenty, Pushover, signature HTML, génération des salutations." },
 ];
 
@@ -50,7 +55,7 @@ const TASKS: Array<{ title: string; steps: string[] }> = [
     steps: [
       "Ouvrir /mailing/inbox, section « Réponses à lire ».",
       "Lire l'extrait affiché sous le nom du contact.",
-      "Rendre compte à l'utilisateur et lui demander quoi faire : « Passer en client » (il devient CLIENT dans Twenty) ou « Reprendre la séquence » (les relances reprennent).",
+      "Rendre compte à l'utilisateur et lui demander quoi faire : « Passer en client » (il devient CLIENT dans Twenty), « Reprendre la séquence » (les relances reprennent) ou « Ne plus contacter » (si l'école le demande).",
       "Cliquer le bouton choisi par l'utilisateur, confirmer dans la boîte de dialogue, vérifier la notification verte.",
     ],
   },
@@ -95,6 +100,7 @@ const GLOSSARY: Array<[string, string]> = [
   ["Maximum par jour (dailyCap)", "Nombre de mails envoyés par jour, tous types confondus. Les relances passent en priorité."],
   ["Écart entre deux mails (jitter)", "Délai aléatoire entre deux envois."],
   ["Envoi interrompu (interrupted)", "Le worker s'est arrêté pendant l'envoi : le mail est peut-être parti, vérifier avant « Relancer l'envoi »."],
+  ["Ne plus contacter (suppression)", "Liste d'exclusion : une adresse ou un domaine entier. Bloque séquence et campagnes, y compris les mails déjà programmés."],
   ["Anciennes URLs", "/mailing/queue et /mailing/log redirigent vers /mailing/envois."],
 ];
 
@@ -123,6 +129,7 @@ export default function GuidePage() {
           <li>« Passer en client », « Réactiver » une adresse invalide, ou « Programmer la campagne ».</li>
           <li>Modifier un mail de la séquence, un bloc, les heures d&apos;envoi, le maximum par jour ou les réglages SMTP / IMAP / Twenty.</li>
           <li>Envoyer un test à une autre adresse que celle de l&apos;utilisateur.</li>
+          <li>Ajouter ou retirer une entrée de « Ne plus contacter », ou cliquer « Ne plus contacter » sur une école.</li>
           <li>« Relancer l&apos;envoi » d&apos;un mail marqué « Envoi interrompu ».</li>
         </ul>
         <p className="text-sm text-fg-muted">
