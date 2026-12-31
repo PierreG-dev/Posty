@@ -39,6 +39,59 @@ const VUE_HINT: Record<EnvoisVue, string> = {
   annules: "Mails annulés (réponse du contact, annulation à la main, envois suspendus…).",
 };
 
+// État vide de chaque vue : dire pourquoi c'est vide et où aller.
+function emptyFor(p: EnvoisParams): React.ReactNode {
+  if (p.q || p.type) {
+    return (
+      <>
+        <p>Aucun mail ne correspond à ces filtres.</p>
+        <Link href={envoisHref({ vue: p.vue })} className="text-accent hover:underline">
+          Effacer les filtres
+        </Link>
+      </>
+    );
+  }
+  switch (p.vue) {
+    case "programmes":
+      return (
+        <>
+          <p>Aucun mail programmé.</p>
+          <p className="text-xs">
+            Les mails de séquence sont programmés chaque matin à 6:00 pour les écoles en suivi automatique ; une campagne se programme
+            depuis Campagnes.
+          </p>
+          <p>
+            <Link href="/mailing/contacts?etat=AUTO" className="text-accent hover:underline">
+              Voir les écoles en suivi automatique
+            </Link>{" "}
+            ·{" "}
+            <Link href="/mailing/campaigns" className="text-accent hover:underline">
+              Campagnes
+            </Link>
+          </p>
+        </>
+      );
+    case "en-cours":
+      return <p>Aucun mail en train de partir.</p>;
+    case "echecs":
+      return <p>Aucun échec. Tout est parti correctement.</p>;
+    case "annules":
+      return <p>Aucun mail annulé.</p>;
+    case "envoyes":
+      return (
+        <>
+          <p>Aucun envoi réel enregistré.</p>
+          <p className="text-xs">
+            Les envois simulés et les tests sont masqués par défaut.{" "}
+            <Link href={envoisHref({ vue: "envoyes", simulation: true, tests: true })} className="text-accent hover:underline">
+              Les afficher
+            </Link>
+          </p>
+        </>
+      );
+  }
+}
+
 // Ancienne File (mail_queue) + ancien Journal (mail_log) réunis. Tout
 // l'état est dans l'URL : ?vue=programmes|en-cours|envoyes|echecs|annules,
 // ?type=…, ?q=…, ?page=N (voir domain/envois.ts).
@@ -62,7 +115,7 @@ export default async function EnvoisPage({ searchParams }: { searchParams: Promi
       pageSize: PAGE_SIZE,
     });
     total = res.total;
-    list = <LogList items={res.items} campaignNames={campaignNames} />;
+    list = <LogList items={res.items} campaignNames={campaignNames} empty={emptyFor(p)} />;
   } else {
     const status = VUE_STATUS[p.vue];
     const query: ListQueueQuery = { status, kind, sequenceStep: step, q: p.q || undefined };
@@ -82,7 +135,7 @@ export default async function EnvoisPage({ searchParams }: { searchParams: Promi
       sentAt: e.sentAt?.toISOString() ?? null,
       updatedAt: e.updatedAt.toISOString(),
     }));
-    list = <QueueList entries={serializable} campaignNames={campaignNames} />;
+    list = <QueueList entries={serializable} campaignNames={campaignNames} empty={emptyFor(p)} />;
   }
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 

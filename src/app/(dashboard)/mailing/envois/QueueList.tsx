@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -40,7 +41,15 @@ const STATUS_TONE: Record<MailQueueStatus, "queued" | "scheduled" | "published" 
 
 // Liste des entrées mail_queue (onglets Programmés / En cours / Échecs /
 // Annulés de /mailing/envois). Sujet et corps sont figés à l'enfilement.
-export function QueueList({ entries, campaignNames }: { entries: SerializableEntry[]; campaignNames: Record<string, string> }) {
+export function QueueList({
+  entries,
+  campaignNames,
+  empty,
+}: {
+  entries: SerializableEntry[];
+  campaignNames: Record<string, string>;
+  empty?: React.ReactNode;
+}) {
   const router = useRouter();
   const { confirm, toast } = useFeedback();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -108,7 +117,7 @@ export function QueueList({ entries, campaignNames }: { entries: SerializableEnt
   }
 
   if (entries.length === 0) {
-    return <Card className="p-8 text-center text-fg-muted text-sm">Aucun mail ici.</Card>;
+    return <Card className="p-8 text-center text-fg-muted text-sm space-y-2">{empty ?? "Aucun mail ici."}</Card>;
   }
 
   return (

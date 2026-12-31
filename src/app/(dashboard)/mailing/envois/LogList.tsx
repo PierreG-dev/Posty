@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { Badge, Card } from "@/modules/shared/ui/primitives";
 import { formatParis } from "@/modules/shared/luxon";
 import type { MailLogEntry } from "@/modules/mailing/domain/mail-log";
@@ -5,9 +6,17 @@ import { mailKindLabel } from "@/modules/mailing/domain/labels";
 
 // Onglet « Envoyés » de /mailing/envois : mail_log, ce qui est RÉELLEMENT
 // parti (source du quota).
-export function LogList({ items, campaignNames }: { items: MailLogEntry[]; campaignNames: Record<string, string> }) {
+export function LogList({
+  items,
+  campaignNames,
+  empty,
+}: {
+  items: MailLogEntry[];
+  campaignNames: Record<string, string>;
+  empty?: React.ReactNode;
+}) {
   if (items.length === 0) {
-    return <Card className="p-8 text-center text-sm text-fg-muted">Aucun envoi ne correspond.</Card>;
+    return <Card className="p-8 text-center text-sm text-fg-muted space-y-2">{empty ?? "Aucun envoi ne correspond."}</Card>;
   }
   return (
     <Card className="divide-y divide-border">

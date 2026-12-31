@@ -6,6 +6,7 @@ import { mailingNavItems, mailingStatus, type NavCounts } from "@/modules/mailin
 import { countMeta } from "@/modules/mailing/repositories/company-meta-repo";
 import { countQueueByStatus } from "@/modules/mailing/repositories/mail-queue-repo";
 import { getMailSettings } from "@/modules/mailing/repositories/mail-settings-repo";
+import { SchoolSearch } from "@/modules/mailing/ui/school-search";
 
 // Compteurs et mode de la sidebar : best-effort, une erreur Mongo ne doit pas
 // empêcher l'affichage de l'app.
@@ -29,7 +30,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <FeedbackProvider>
       <div className="flex min-h-screen">
-        <Sidebar items={mailingNavItems(counts)} status={mode ? mailingStatus(mode) : null} />
+        <Sidebar items={mailingNavItems(counts)} status={mode ? mailingStatus(mode) : null} top={<SchoolSearch />} />
         <main className="flex-1 min-w-0">{children}</main>
       </div>
     </FeedbackProvider>

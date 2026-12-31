@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ExternalLink, Inbox } from "lucide-react";
 import { formatParis } from "@/modules/shared/luxon";
 import { Alert, Badge, Card } from "@/modules/shared/ui/primitives";
@@ -26,7 +27,14 @@ export default async function MailingInboxPage() {
         title="Réponses à lire"
         count={replies.length}
         hint="La séquence de ces écoles est suspendue depuis leur réponse. Choisis : passer en client, reprendre les relances, ou ne plus les contacter (si elles le demandent)."
-        empty="Aucune réponse en attente. Tout est calme."
+        empty={
+          <>
+            Aucune réponse en attente. Les réponses sont détectées chaque matin à 7:00.{" "}
+            <Link href="/mailing/envois?vue=envoyes" className="underline">
+              Voir les derniers envois
+            </Link>
+          </>
+        }
       >
         {replies.map((r) => (
           <ContactCard key={r.meta.companyId} row={r} actions={["promote", "resume", "suppress"]}>
@@ -88,7 +96,7 @@ function Section({
   title: string;
   count: number;
   hint?: string;
-  empty?: string;
+  empty?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (

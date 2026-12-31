@@ -144,7 +144,8 @@ export default function GuidePage() {
           <li>« Relancer l&apos;envoi » d&apos;un mail marqué « Envoi interrompu ».</li>
         </ul>
         <p className="text-sm text-fg-muted">
-          Autorisé sans demander : lire toutes les pages, filtrer, rechercher, prévisualiser un mail de test. En cas de
+          Autorisé sans demander : lire toutes les pages, filtrer, rechercher (bouton « Rechercher une école » ou Ctrl+K, qui ouvre
+          la fiche), prévisualiser un mail de test. En cas de
           doute, s&apos;arrêter et demander. Toute action qui modifie quelque chose ouvre une boîte de confirmation et se
           termine par une notification (verte = succès, rouge = échec, reste affichée).
         </p>
