@@ -16,12 +16,14 @@ export async function middleware(req: NextRequest) {
   if (isPublic(pathname)) return NextResponse.next();
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;
-  if (!token) return redirectToLogin(req);
+  const valid = token ? await verifySessionToken(token) : false;
+  if (valid) return NextResponse.next();
 
-  const valid = await verifySessionToken(token);
-  if (!valid) return redirectToLogin(req);
-
-  return NextResponse.next();
+  // API : 401 JSON (un fetch client ne doit pas suivre une redirection HTML).
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  }
+  return redirectToLogin(req);
 }
 
 function redirectToLogin(req: NextRequest) {
@@ -33,7 +35,10 @@ function redirectToLogin(req: NextRequest) {
 
 export const config = {
   matcher: [
-    // tout, sauf les assets internes Next et les fichiers statiques
-    "/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)",
+    // Tout, sauf les assets internes Next et deux fichiers racine connus.
+    // NE PAS exclure les chemins « contenant un point » : un paramètre
+    // dynamique avec un point (/api/mailing/inbox/x.y/pause) contournait
+    // alors l'authentification sur toutes les routes API.
+    "/((?!_next/static|_next/image|favicon\\.ico$|robots\\.txt$).*)",
   ],
 };

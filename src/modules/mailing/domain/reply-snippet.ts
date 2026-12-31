@@ -5,6 +5,10 @@
 // Best-effort : un extrait vide n'empêche rien.
 
 const MAX_LEN = 300;
+// Bornes anti-ReDoS / mémoire : le contenu vient d'un expéditeur externe.
+const MAX_SOURCE = 64 * 1024; // corps MIME examiné
+const MAX_TEXT = 16 * 1024; // texte décodé examiné
+const MAX_LINE = 500; // au-delà, une ligne n'est pas testée contre les regex
 
 interface Part {
   headers: Record<string, string>;
@@ -87,21 +91,24 @@ function decodeBody(part: Part): string {
   return part.body;
 }
 
-// Débuts d'historique cité (FR / EN, clients courants).
+// Débuts d'historique cité (FR / EN, clients courants). Appliquées à une
+// ligne déjà trim et bornée à MAX_LINE ; quantificateurs bornés, pas
+// d'ambiguïté en fin de motif (anti-ReDoS).
 const QUOTE_HEADER = [
-  /^le .+ a écrit\s*:?\s*$/i,
-  /^on .+ wrote\s*:?\s*$/i,
-  /^-{2,}\s*(message d'origine|original message|forwarded message)/i,
-  /^(de|from)\s*:\s*.+/i,
-  /^_{5,}/,
+  /^le .{1,300} a écrit ?:?$/i,
+  /^on .{1,300} wrote ?:?$/i,
+  /^-{2,10} ?(message d'origine|original message|forwarded message)/i,
+  /^(de|from) ?: ?\S/i,
+  /^_{5}/,
 ];
 
 export function stripQuoted(text: string): string {
   const out: string[] = [];
-  for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
+  for (const raw of text.slice(0, MAX_TEXT).replace(/\r\n/g, "\n").split("\n")) {
     const line = raw.trimEnd();
     if (line.startsWith(">")) break;
-    if (QUOTE_HEADER.some((re) => re.test(line.trim()))) break;
+    const t = line.trim();
+    if (t.length <= MAX_LINE && QUOTE_HEADER.some((re) => re.test(t))) break;
     // Délimiteur de signature (RFC 3676) « -- » : la signature du prospect
     // n'aide pas. Comparé après trimEnd (l'espace final est souvent perdu).
     if (line === "--") break;
@@ -112,7 +119,11 @@ export function stripQuoted(text: string): string {
 
 export function extractReplySnippet(msg: { contentType: string; body: string; headers?: Record<string, string> }): string {
   try {
-    const part = findTextPlain(msg.contentType, msg.body, msg.headers?.["content-transfer-encoding"] ?? "");
+    const part = findTextPlain(
+      msg.contentType.slice(0, 1000),
+      msg.body.slice(0, MAX_SOURCE),
+      msg.headers?.["content-transfer-encoding"] ?? "",
+    );
     if (!part) return "";
     const text = stripQuoted(decodeBody(part)).replace(/\n{3,}/g, "\n\n");
     return text.length > MAX_LEN ? `${text.slice(0, MAX_LEN - 1).trimEnd()}…` : text;

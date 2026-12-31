@@ -59,3 +59,13 @@ describe("extractReplySnippet", () => {
     expect(stripQuoted("Ok pour moi\n\nDe : Pierre\nEnvoyé : …")).toBe("Ok pour moi");
   });
 });
+
+describe("reply-snippet — bornes (contenu externe)", () => {
+  it("ligne géante sans « wrote » : traitée vite (pas de ReDoS)", () => {
+    const evil = "on " + "a ".repeat(200_000);
+    const t0 = Date.now();
+    const s = extractReplySnippet({ contentType: "text/plain", body: `${evil}\nsuite` });
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(s.length).toBeLessThanOrEqual(300);
+  });
+});
