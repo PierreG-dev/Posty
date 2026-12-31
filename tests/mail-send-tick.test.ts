@@ -184,6 +184,7 @@ function baseSettings(overrides: any = {}) {
     _id: "singleton",
     sendDays: [],
     dailyCap: 25,
+    blackouts: [],
     jitter: { minSeconds: 0, maxSeconds: 0 }, // 0 = pas de sleep dans les tests
     sequence: { delays: [5, 9], clientRelanceDays: 60 },
     smtp: { host: "smtp.local", port: 587, secure: false, user: "u", pass: "p", from: "me@local" },
@@ -609,5 +610,15 @@ describe("send-tick — adresse composite", () => {
     expect(r).toMatchObject({ sent: 0, cancelled: 1 });
     expect(queue[0]).toMatchObject({ status: "cancelled", cancelReason: "invalid_email_before_send" });
     expect(smtp.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("send-tick — période sans envoi", () => {
+  it("à l'heure d'envoi mais pendant une période : le créneau ne s'ouvre pas", async () => {
+    const { isInSendWindow } = await import("@/modules/mailing/services/send-tick");
+    const at = DateTime.fromObject({ year: 2026, month: 12, day: 22, hour: 10, minute: 30 }, { zone: "Europe/Paris" }).toJSDate();
+    const sendDays = [{ dayOfWeek: 2, time: "10:30" }];
+    expect(isInSendWindow(baseSettings({ sendDays }), at)).toBe(true);
+    expect(isInSendWindow(baseSettings({ sendDays, blackouts: [{ from: "2026-12-19", to: "2027-01-04", label: "" }] }), at)).toBe(false);
   });
 });

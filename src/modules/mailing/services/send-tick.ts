@@ -29,6 +29,7 @@ import { buildMime } from "./mime-build";
 import { composeMessage } from "@/modules/mailing/domain/signature";
 import { findSuppressionFor } from "@/modules/mailing/repositories/suppressions-repo";
 import { bareEmail } from "@/modules/mailing/domain/suppression";
+import { blackoutOn } from "@/modules/mailing/domain/blackout";
 
 // CDC-02 §6.2 — LA boucle d'envoi. Traitée comme le point le plus dangereux
 // du projet (§ prompt étape 8) :
@@ -397,6 +398,8 @@ async function reapStaleSending(now: Date): Promise<void> {
 
 function isInSendWindow(settings: MailSettings, now: Date): boolean {
   const nowP = DateTime.fromJSDate(now).setZone(PARIS);
+  // Période sans envoi (vacances…) : aucun créneau ne s'ouvre, la file attend.
+  if (blackoutOn(nowP, settings.blackouts)) return false;
   const dow = nowP.weekday; // 1=lundi, 7=dimanche
   for (const slot of settings.sendDays) {
     if (slot.dayOfWeek !== dow) continue;

@@ -101,6 +101,7 @@ describe("paramètre ?mail= et résumé du rythme", () => {
           { dayOfWeek: 2, time: "10:30" },
         ],
         sequence: { delays: [3, 7] },
+        blackouts: [],
       } as never),
     ).toBe("15 mails max/jour · mar 10:30, jeu 10:30 · écart 30–90 s");
   });

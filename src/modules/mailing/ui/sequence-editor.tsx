@@ -44,7 +44,7 @@ function ensureThreeTemplates(list: MailTemplate[]): TplState[] {
 }
 
 function cadenceOf(s: MailSettings): Cadence {
-  return { sendDays: s.sendDays, dailyCap: s.dailyCap, jitter: s.jitter, sequence: s.sequence };
+  return { sendDays: s.sendDays, dailyCap: s.dailyCap, jitter: s.jitter, sequence: s.sequence, blackouts: s.blackouts };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -82,6 +82,11 @@ export function SequenceEditor({ initialSettings, initialTemplates, initialBlock
   }, [step]);
 
   async function saveAll() {
+    const badPeriod = cadence.blackouts.findIndex((b) => !b.from || !b.to || b.to < b.from);
+    if (badPeriod >= 0) {
+      toast({ tone: "error", text: `Période sans envoi n°${badPeriod + 1} : renseigne une date de début et une date de fin (fin après le début).` });
+      return;
+    }
     setBusy(true);
     const errors: string[] = [];
     try {
@@ -584,6 +589,40 @@ function CadenceEditor({ cadence, onChange }: { cadence: Cadence; onChange: (c: 
           ))}
           <Button size="sm" onClick={() => onChange({ ...cadence, sendDays: [...cadence.sendDays, { dayOfWeek: 2, time: "10:30" }] })}>
             + Ajouter une heure d&apos;envoi
+          </Button>
+        </div>
+      </Field>
+
+      <Field
+        label="Périodes sans envoi (vacances scolaires, ponts…)"
+        hint="Dates incluses. Pendant une période, rien ne part : les mails programmés attendent la première heure d'envoi qui suit."
+      >
+        <div className="space-y-2">
+          {cadence.blackouts.length === 0 ? <p className="text-xs text-fg-muted">Aucune période. Exemple : vacances de Noël du 19/12 au 04/01.</p> : null}
+          {cadence.blackouts.map((b, i) => {
+            const set = (patch: Partial<typeof b>) =>
+              onChange({ ...cadence, blackouts: cadence.blackouts.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+            const invalid = b.from && b.to && b.to < b.from;
+            return (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <Input type="date" className="w-40" aria-label={`Début de la période ${i + 1}`} value={b.from} onChange={(e) => set({ from: e.target.value })} />
+                <span className="text-xs text-fg-muted">au</span>
+                <Input type="date" className="w-40" aria-label={`Fin de la période ${i + 1}`} value={b.to} onChange={(e) => set({ to: e.target.value })} />
+                <Input className="w-56" aria-label={`Nom de la période ${i + 1}`} placeholder="Vacances de Noël" value={b.label} onChange={(e) => set({ label: e.target.value })} />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Retirer la période ${i + 1}`}
+                  onClick={() => onChange({ ...cadence, blackouts: cadence.blackouts.filter((_, j) => j !== i) })}
+                >
+                  Retirer
+                </Button>
+                {invalid ? <span className="text-xs text-failed" role="alert">La fin doit être après le début</span> : null}
+              </div>
+            );
+          })}
+          <Button size="sm" onClick={() => onChange({ ...cadence, blackouts: [...cadence.blackouts, { from: "", to: "", label: "" }] })}>
+            + Ajouter une période sans envoi
           </Button>
         </div>
       </Field>

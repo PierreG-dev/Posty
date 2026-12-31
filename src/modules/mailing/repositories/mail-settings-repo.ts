@@ -15,6 +15,10 @@ function toDomain(doc: MailSettingsDoc): MailSettings {
       time: (d.time ?? "00:00") as string,
     })),
     dailyCap: doc.dailyCap,
+    // Les singletons antérieurs aux périodes sans envoi n'ont pas le champ.
+    blackouts: ((doc as { blackouts?: Array<{ from?: string | null; to?: string | null; label?: string | null }> }).blackouts ?? [])
+      .filter((b) => b.from && b.to)
+      .map((b) => ({ from: b.from ?? "", to: b.to ?? "", label: b.label ?? "" })),
     jitter: {
       minSeconds: (doc.jitter.minSeconds ?? 45) as number,
       maxSeconds: (doc.jitter.maxSeconds ?? 180) as number,

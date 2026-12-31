@@ -1,12 +1,18 @@
 import { DateTime } from "luxon";
 import { PARIS } from "@/modules/shared/luxon";
 import type { SendDay } from "./mail-settings";
+import { blackoutOn, type Blackout } from "./blackout";
 
-/** Prochain créneau d'envoi strictement après `now` (zone Paris), ou null. */
-export function computeNextSlot(sendDays: readonly SendDay[], now: Date): DateTime | null {
+/**
+ * Prochain créneau d'envoi strictement après `now` (zone Paris), ou null.
+ * Les jours compris dans une période sans envoi sont sautés.
+ */
+export function computeNextSlot(sendDays: readonly SendDay[], now: Date, blackouts: readonly Blackout[] = []): DateTime | null {
   const nowP = DateTime.fromJSDate(now).setZone(PARIS);
-  for (let offset = 0; offset < 8; offset++) {
+  // 400 jours : une période sans envoi peut couvrir tout l'été.
+  for (let offset = 0; offset < 400; offset++) {
     const day = nowP.plus({ days: offset });
+    if (blackouts.length > 0 && blackoutOn(day, blackouts)) continue;
     let best: DateTime | null = null;
     for (const s of sendDays) {
       if (s.dayOfWeek !== day.weekday) continue;
@@ -41,6 +47,7 @@ export function estimateCampaign(o: {
   dailyCap: number;
   sendDays: readonly SendDay[];
   now: Date;
+  blackouts?: readonly Blackout[];
 }): CampaignEstimate {
   const empty = { start: null, end: null, sendDays: 0 };
   if (o.count <= 0 || o.dailyCap <= 0 || o.sendDays.length === 0) return empty;
@@ -50,6 +57,7 @@ export function estimateCampaign(o: {
   let days = 0;
   for (let offset = 0; offset < 3 * 366; offset++) {
     const day = nowP.plus({ days: offset }).startOf("day");
+    if (o.blackouts && o.blackouts.length > 0 && blackoutOn(day, o.blackouts)) continue;
     const hasSlot = o.sendDays.some((s) => {
       if (s.dayOfWeek !== day.weekday) return false;
       const [h, m] = s.time.split(":").map(Number);

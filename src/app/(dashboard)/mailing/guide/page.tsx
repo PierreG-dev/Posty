@@ -37,7 +37,7 @@ const PAGES: Array<{ href: string; name: string; what: string; params?: string }
   {
     href: "/mailing/sequence",
     name: "Séquence",
-    what: "Les 3 mails automatiques sur une frise (délais entre eux), éditeur + aperçu réel avec signature, rythme d'envoi et blocs (repliés). Un seul bouton « Enregistrer ».",
+    what: "Les 3 mails automatiques sur une frise (délais entre eux), éditeur + aperçu réel avec signature, rythme d'envoi (heures, maximum par jour, périodes sans envoi) et blocs (repliés). Un seul bouton « Enregistrer ».",
     params: "?mail=premier|relance1|relance2",
   },
   {
@@ -111,6 +111,7 @@ const GLOSSARY: Array<[string, string]> = [
   ["Écart entre deux mails (jitter)", "Délai aléatoire entre deux envois."],
   ["Envoi interrompu (interrupted)", "Le worker s'est arrêté pendant l'envoi : le mail est peut-être parti, vérifier avant « Relancer l'envoi »."],
   ["Ne plus contacter (suppression)", "Liste d'exclusion : une adresse ou un domaine entier. Bloque séquence et campagnes, y compris les mails déjà programmés."],
+  ["Période sans envoi", "Dates (vacances scolaires…) pendant lesquelles aucun mail ne part ; réglées dans Séquence → Rythme d'envoi. Les mails programmés attendent la reprise."],
   ["Anciennes URLs", "/mailing/queue et /mailing/log redirigent vers /mailing/envois."],
 ];
 

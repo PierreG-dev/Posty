@@ -39,6 +39,7 @@ export default async function CampaignDetailPage({
         settingsHint={{
           dailyCap: settings.dailyCap,
           sendDays: settings.sendDays,
+          blackouts: settings.blackouts,
           pendingAhead: pending.total,
         }}
         initialStep={parseCampaignStep(sp.etape)}

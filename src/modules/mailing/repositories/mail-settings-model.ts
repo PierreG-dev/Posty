@@ -66,6 +66,10 @@ const mailSettingsSchema = new Schema(
       ],
     },
     dailyCap: { type: Number, default: 25 },
+    blackouts: {
+      type: [new Schema({ from: String, to: String, label: { type: String, default: "" } }, { _id: false })],
+      default: () => [],
+    },
     jitter: { type: jitterSchema, default: () => ({ minSeconds: 45, maxSeconds: 180 }) },
     sequence: { type: sequenceSchema, default: () => ({ delays: [5, 9], clientRelanceDays: 60 }) },
     smtp: { type: smtpSchema, default: () => ({}) },

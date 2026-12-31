@@ -8,6 +8,7 @@ import type { JobHealthRow } from "@/modules/mailing/services/job-health";
 import type { NextRunGroup } from "@/modules/mailing/domain/next-run";
 import { ControlToggles } from "@/modules/mailing/ui/control-toggles";
 import { MODE_LABEL, plural } from "@/modules/mailing/domain/labels";
+import { blackoutRangeLabel } from "@/modules/mailing/domain/blackout";
 
 export const metadata = { title: "Aujourd'hui" };
 
@@ -79,6 +80,17 @@ export default async function TodayPage() {
         <Alert tone="warning">
           <b>{MODE_LABEL.dryRun}</b> : aux heures d&apos;envoi, les mails programmés sont traités et notés comme envoyés, mais
           aucun ne part réellement et Twenty n&apos;est pas modifié.
+        </Alert>
+      ) : null}
+
+      {d.blackoutNow ? (
+        <Alert tone="info">
+          <b>Période sans envoi</b>
+          {d.blackoutNow.label ? ` (${d.blackoutNow.label})` : ""} {blackoutRangeLabel(d.blackoutNow)} : rien ne part, les mails
+          programmés attendent la reprise.{" "}
+          <Link href="/mailing/sequence" className="underline">
+            Modifier
+          </Link>
         </Alert>
       ) : null}
 

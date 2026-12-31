@@ -7,6 +7,7 @@ import { EXCLUSION_LABELS, AUTO_HANDLED_OFF_LABEL } from "@/modules/mailing/serv
 import type { ExclusionReason } from "@/modules/mailing/domain/campaigns";
 import { estimateCampaign } from "@/modules/mailing/domain/schedule";
 import type { SendDay } from "@/modules/mailing/domain/mail-settings";
+import type { Blackout } from "@/modules/mailing/domain/blackout";
 import { CAMPAIGN_STEPS, CAMPAIGN_STEP_LABEL, type CampaignStep } from "@/modules/mailing/domain/campaign-steps";
 import { useFeedback } from "@/modules/shared/ui/feedback";
 
@@ -66,6 +67,7 @@ export interface CampaignDraft {
 export interface CampaignSettingsHint {
   dailyCap: number;
   sendDays: SendDay[];
+  blackouts: Blackout[];
   /** Mails déjà programmés (hors tests), qui partiront avant la campagne. */
   pendingAhead: number;
 }
@@ -316,6 +318,7 @@ export function CampaignComposer({
         ahead: settingsHint.pendingAhead,
         dailyCap: settingsHint.dailyCap,
         sendDays: settingsHint.sendDays,
+        blackouts: settingsHint.blackouts,
         now: new Date(),
       }),
     [sendableCount, settingsHint],

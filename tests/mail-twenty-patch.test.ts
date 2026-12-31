@@ -10,6 +10,7 @@ const baseSettings = {
   _id: "singleton" as const,
   sendDays: [],
   dailyCap: 25,
+  blackouts: [],
   jitter: { minSeconds: 0, maxSeconds: 0 },
   sequence: { delays: [5, 9], clientRelanceDays: 60 },
   smtp: { host: "", port: 587, secure: false, user: "", pass: "", from: "" },

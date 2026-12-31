@@ -40,7 +40,7 @@ export interface JobHealthRow {
 /** Vue dashboard : dernier passage de chaque job + retard éventuel. */
 export async function getJobHealth(now: Date = new Date()): Promise<JobHealthRow[]> {
   const [settings, runs] = await Promise.all([getMailSettings(), listJobRuns()]);
-  const missed = findMissedOccurrences(now, settings.sendDays, runs);
+  const missed = findMissedOccurrences(now, settings.sendDays, runs, settings.blackouts);
   return MAIL_JOBS.map((job) => {
     const r = runs.get(job);
     const lastMiss = missed.filter((m) => m.job === job).at(-1);
@@ -61,7 +61,7 @@ export async function getJobHealth(now: Date = new Date()): Promise<JobHealthRow
  */
 export async function checkMissedJobs(now: Date = new Date()): Promise<MissedOccurrence[]> {
   const [settings, runs] = await Promise.all([getMailSettings(), listJobRuns()]);
-  const missed = findMissedOccurrences(now, settings.sendDays, runs);
+  const missed = findMissedOccurrences(now, settings.sendDays, runs, settings.blackouts);
   for (const m of missed) {
     if (!(await claimMissedAlert(m.job, m.scheduledAt))) continue;
     logger.error("mailing.job_missed", { job: m.job, scheduledAt: m.scheduledAt.toISOString() });

@@ -15,6 +15,7 @@ import { getJobHealth, type JobHealthRow } from "@/modules/mailing/services/job-
 import { computeNextSlot } from "@/modules/mailing/domain/schedule";
 import { previewNextRun, type NextRunPreview } from "@/modules/mailing/domain/next-run";
 import type { MailSettings } from "@/modules/mailing/domain/mail-settings";
+import { blackoutOn, type Blackout } from "@/modules/mailing/domain/blackout";
 
 // Données de la page « Aujourd'hui » : ce qui est à traiter, ce qui part au
 // prochain créneau, et si la prospection fonctionne (semaine, depuis le début).
@@ -34,6 +35,8 @@ export interface TodayData {
   week: { perDay: Array<{ day: string; count: number }>; sent: number; replies: number; hardBounces: number };
   funnel: { contacted: number; replied: number; promoted: number };
   health: JobHealthRow[];
+  /** Période sans envoi en cours, s'il y en a une. */
+  blackoutNow: Blackout | null;
   /** Checklist « Pour démarrer » ; toutes les étapes faites = masquée. */
   setup: SetupStep[];
 }
@@ -66,7 +69,7 @@ export async function loadToday(now: Date = new Date()): Promise<TodayData> {
       hasRealTestMail(),
     ]);
 
-  const slot = computeNextSlot(settings.sendDays, now);
+  const slot = computeNextSlot(settings.sendDays, now, settings.blackouts);
   const slotIsToday = slot ? slot.hasSame(DateTime.fromJSDate(now).setZone(PARIS), "day") : false;
   const preview = previewNextRun(
     pending.map((e) => ({ kind: e.kind, sequenceStep: e.sequenceStep, name: e.snapshot.name })),
@@ -87,6 +90,7 @@ export async function loadToday(now: Date = new Date()): Promise<TodayData> {
     },
     funnel: { contacted, replied: meta.replied, promoted: meta.promoted },
     health,
+    blackoutNow: blackoutOn(now, settings.blackouts),
     setup: setupSteps({
       checks,
       signatureEnabled: settings.signature.enabled && settings.signature.html.trim().length > 0,

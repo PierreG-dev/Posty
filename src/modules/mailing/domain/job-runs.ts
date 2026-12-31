@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 import { PARIS } from "@/modules/shared/luxon";
 import type { SendDay } from "./mail-settings";
+import { blackoutOn, type Blackout } from "./blackout";
 
 // B12 — santé des jobs planifiés. Le créneau d'envoi reste à ±30 s (décision
 // utilisateur) : si le worker est arrêté à ce moment, rien ne part avant le
@@ -52,6 +53,7 @@ export function findMissedOccurrences(
   now: Date,
   sendDays: readonly SendDay[],
   runs: ReadonlyMap<MailJob, JobRunState>,
+  blackouts: readonly Blackout[] = [],
 ): MissedOccurrence[] {
   const nowP = DateTime.fromJSDate(now).setZone(PARIS);
   const from = nowP.minus({ hours: LOOKBACK_H });
@@ -70,8 +72,10 @@ export function findMissedOccurrences(
     for (const [job, hour] of Object.entries(DAILY_JOB_HOURS) as Array<[MailJob, number]>) {
       consider(job, day.set({ hour, minute: 0, second: 0, millisecond: 0 }));
     }
+    // Période sans envoi : le créneau ne s'ouvre pas, ce n'est pas un raté.
+    const off = blackouts.length > 0 && blackoutOn(day, blackouts) !== null;
     for (const slot of sendDays) {
-      if (slot.dayOfWeek !== day.weekday) continue;
+      if (off || slot.dayOfWeek !== day.weekday) continue;
       const [h, m] = slot.time.split(":").map(Number);
       consider("send", day.set({ hour: h ?? 0, minute: m ?? 0, second: 0, millisecond: 0 }));
     }

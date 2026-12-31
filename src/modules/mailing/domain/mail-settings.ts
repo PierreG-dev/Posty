@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { signatureCfgSchema } from "./signature";
+import { blackoutsSchema } from "./blackout";
 
 // CDC-02 §4.1 — singleton mail_settings. Éditable depuis /mailing/settings et
 // /mailing/sequence. Les credentials SMTP/IMAP/Twenty sont stockés en clair
@@ -72,6 +73,8 @@ export const mailSettingsInputSchema = z.object({
     { dayOfWeek: 4, time: "14:00" },
   ]),
   dailyCap: z.number().int().min(1).max(500).default(25),
+  // Périodes sans envoi (vacances scolaires…), jours Paris inclus.
+  blackouts: blackoutsSchema.default([]),
   jitter: jitterSchema.default({ minSeconds: 45, maxSeconds: 180 }),
   sequence: sequenceCfgSchema.default({ delays: [5, 9], clientRelanceDays: 60 }),
   smtp: smtpCfgSchema.default({}),

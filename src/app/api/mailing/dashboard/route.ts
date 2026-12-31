@@ -24,7 +24,7 @@ export async function GET() {
     },
     sentToday,
     pending,
-    nextSlot: computeNextSlot(settings.sendDays, now)?.toUTC().toISO() ?? null,
+    nextSlot: computeNextSlot(settings.sendDays, now, settings.blackouts)?.toUTC().toISO() ?? null,
   });
 }
 
