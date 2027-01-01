@@ -70,15 +70,16 @@ describe("signature — lint (compatibilité clients mail)", () => {
     expect(lintSignature(SIG_HTML).filter((i) => i.level === "error")).toEqual([]);
   });
 
-  it("data:, SVG, chemin relatif → erreurs ; http, sans width/alt, flex → warnings", () => {
+  it("SVG, chemin relatif → erreurs ; data:, http, sans width/alt, flex → warnings", () => {
     const issues = lintSignature(
       '<img src="data:image/png;base64,AAA"><img src="/logo.svg"><img src="http://x.fr/a.png" width="10" alt="a"><div style="display:flex">x</div>',
     );
     const errors = issues.filter((i) => i.level === "error").map((i) => i.message);
-    expect(errors.some((m) => m.includes("data:"))).toBe(true);
     expect(errors.some((m) => m.includes("SVG"))).toBe(true);
     expect(errors.some((m) => m.includes("relatif"))).toBe(true);
     const warns = issues.filter((i) => i.level === "warning").map((i) => i.message);
+    expect(warns.some((m) => m.includes("data:"))).toBe(true);
+    expect(errors.some((m) => m.includes("data:"))).toBe(false);
     expect(warns.some((m) => m.includes("http://"))).toBe(true);
     expect(warns.some((m) => m.includes("width"))).toBe(true);
     expect(warns.some((m) => m.includes("flex"))).toBe(true);
@@ -117,5 +118,14 @@ describe("mime-build — multipart/alternative", () => {
     const mime = buildMime({ from: "a@b", to: "c@d", subject: "s", text: "t", messageId: "m@x" });
     expect(mime).toMatch(/Content-Type: text\/plain; charset=/);
     expect(mime).not.toContain("multipart");
+  });
+});
+
+describe("lintSignature — image intégrée lourde", () => {
+  it("au-delà de ~45 Ko : avertissement troncature Gmail", () => {
+    const big = `<img src="data:image/png;base64,${"A".repeat(80_000)}" width="100" alt="logo">`;
+    expect(lintSignature(big).some((i) => i.level === "warning" && i.message.includes("tronque"))).toBe(true);
+    const small = '<img src="data:image/png;base64,AAAA" width="100" alt="logo">';
+    expect(lintSignature(small).some((i) => i.message.includes("tronque"))).toBe(false);
   });
 });

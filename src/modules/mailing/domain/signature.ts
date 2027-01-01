@@ -165,7 +165,18 @@ export function lintSignature(html: string): SignatureIssue[] {
   const imgSrcs = [...html.matchAll(/<img\b[^>]*\bsrc\s*=\s*(["'])(.*?)\1/gi)].map((m) => m[2] ?? "");
   for (const src of imgSrcs) {
     if (/^data:/i.test(src)) {
-      push("error", "Image intégrée en data: — bloquée par Gmail et Outlook. Héberge-la et utilise une URL https://.");
+      // Affichée par Gmail web, Apple Mail, iOS ; pas par Outlook sur Windows
+      // ni par certaines messageries d'entreprise. Avertissement, pas erreur :
+      // à vérifier avec « Tester un mail » vers les messageries visées.
+      push(
+        "warning",
+        "Image intégrée (data:) — affichée par Gmail et Apple Mail, mais pas par Outlook sur Windows ni certaines messageries d'entreprise. Une image hébergée en https:// s'affiche partout.",
+      );
+      // Gmail tronque les mails de plus de ~102 Ko (« Message tronqué ») : la
+      // signature, en fin de mail, disparaît la première.
+      if (src.length > 60_000) {
+        push("warning", `Image intégrée lourde (~${Math.round((src.length * 3) / 4 / 1024)} Ko) — Gmail tronque les mails au-delà de ~102 Ko, la signature serait coupée.`);
+      }
     } else if (/^http:\/\//i.test(src)) {
       push("warning", `Image en http:// (${truncate(src)}) — souvent bloquée ou signalée. Utilise https://.`);
     } else if (!/^https:\/\//i.test(src)) {
