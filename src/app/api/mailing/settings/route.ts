@@ -20,7 +20,9 @@ export async function PUT(req: Request) {
   const body = await req.json().catch(() => null);
   const parsed = mailSettingsInputSchema.partial().safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Payload invalide", issues: parsed.error.issues }, { status: 400 });
+    // Le message détaillé remonte dans le toast : « Payload invalide » seul ne dit pas quel champ corriger.
+    const detail = parsed.error.issues.map((i) => `${i.path.join(".")} : ${i.message}`).join(" ; ");
+    return NextResponse.json({ error: `Payload invalide — ${detail}`, issues: parsed.error.issues }, { status: 400 });
   }
   try {
     await updateMailSettings(parsed.data);

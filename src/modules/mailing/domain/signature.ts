@@ -11,7 +11,9 @@ import { z } from "zod";
 
 export const signatureCfgSchema = z.object({
   enabled: z.boolean().default(false),
-  html: z.string().max(50_000).default(""),
+  // Plafond large : les images intégrées (data:) sont un choix assumé. Le
+  // poids et la compatibilité sont signalés par lintSignature, sans bloquer.
+  html: z.string().max(500_000, "Signature trop lourde (500 000 caractères max)").default(""),
   // Version texte optionnelle. Vide = dérivée automatiquement du HTML.
   text: z.string().max(5_000).default(""),
 });
